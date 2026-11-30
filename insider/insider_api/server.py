@@ -8,6 +8,9 @@ import tornado.web
 from optscale_client.config_client.client import Client as ConfigClient
 
 import insider.insider_api.handlers.v2 as handlers
+from insider.insider_api.controllers.base import (
+    SharedResources, REQUEST_WORKERS, MAX_IN_FLIGHT, MAX_PARALLEL_REQUESTS,
+    LOCAL_CACHE_SIZE, ADAPTER_CACHE_SIZE)
 from insider.insider_api.urls import urls_v2
 
 
@@ -42,6 +45,7 @@ def get_handlers(handler_kwargs):
         (urls_v2.architecture,
          handlers.architectures.ArchitectureCollectionHandler,
          handler_kwargs),
+        (urls_v2.health, handlers.health.HealthHandler, handler_kwargs),
     ]
 
 
@@ -59,13 +63,17 @@ def make_app(etcd_host, etcd_port, wait=False):
     if wait:
         config_cl.wait_configured()
     config_cl.tell_everybody_that_i_am_ready()
+    resources = SharedResources(config_cl)
     handler_kwargs = {
         "config": config_cl,
+        "resources": resources,
     }
 
-    return tornado.web.Application(
+    app = tornado.web.Application(
         get_handlers(handler_kwargs) + get_swagger_urls(),
         default_handler_class=handlers.base.DefaultHandler)
+    app.resources = resources
+    return app
 
 
 def main():
@@ -80,6 +88,10 @@ def main():
     args = parser.parse_args()
 
     app = make_app(args.etcdhost, args.etcdport, wait=True)
+    LOG.info("request workers: %d, max in flight: %d, cloud call workers: %d, "
+             "local cache entries: %d, adapter cache entries: %d",
+             REQUEST_WORKERS, MAX_IN_FLIGHT, MAX_PARALLEL_REQUESTS,
+             LOCAL_CACHE_SIZE, ADAPTER_CACHE_SIZE)
     LOG.info("start listening on port %d", DEFAULT_PORT)
     app.listen(DEFAULT_PORT, decompress_request=True)
     tornado.ioloop.IOLoop.instance().start()

@@ -6,6 +6,8 @@ import tornado.web
 
 from tools.optscale_exceptions.common_exc import UnauthorizedException
 from tools.optscale_exceptions.http_exc import OptHTTPError
+from insider.insider_api.controllers.base import (
+    SharedResources, RETRY_AFTER_SECONDS)
 from insider.insider_api.exceptions import Err
 from insider.insider_api.utils import ModelEncoder
 
@@ -27,8 +29,10 @@ class DefaultHandler(tornado.web.RequestHandler):
 
 
 class BaseHandler(tornado.web.RequestHandler):
-    def initialize(self, config):
+    def initialize(self, config, resources=None):
         self._config = config
+        self._resources = (resources if resources is not None
+                           else SharedResources(config))
         self._controller = None
 
     def raise405(self):
@@ -68,7 +72,8 @@ class BaseHandler(tornado.web.RequestHandler):
     @property
     def controller(self):
         if not self._controller:
-            self._controller = self._get_controller_class()(self._config)
+            self._controller = self._get_controller_class()(
+                self._config, resources=self._resources)
         return self._controller
 
     def _get_controller_class(self):
@@ -85,6 +90,8 @@ class BaseHandler(tornado.web.RequestHandler):
             }
         }
         self.set_content_type('application/json; charset="utf-8"')
+        if status_code == 503:
+            self.set_header('Retry-After', str(RETRY_AFTER_SECONDS))
         self.finish(json.dumps(res, cls=ModelEncoder))
 
     def _request_body(self):
@@ -143,8 +150,8 @@ class BaseHandler(tornado.web.RequestHandler):
 
 class SecretHandler(BaseHandler):
 
-    def initialize(self, config):
-        super().initialize(config)
+    def initialize(self, config, resources=None):
+        super().initialize(config, resources=resources)
         self.cluster_secret = config.cluster_secret()
 
     @property

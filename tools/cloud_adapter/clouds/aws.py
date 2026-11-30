@@ -1841,7 +1841,9 @@ class Aws(S3CloudMixin):
                                AccessKeyId=access_key_id)
         return response['AccessKeyLastUsed']
 
-    def get_pricing(self, filters):
+    def iter_pricing(self, filters):
+        """Yield pricing products one page at a time, without holding the
+        whole result (tens of MB for an unfiltered region) in memory"""
         session = self.get_session()
         pricing = session.client('pricing', 'us-east-1')
         api_filters = []
@@ -1852,13 +1854,16 @@ class Aws(S3CloudMixin):
                 'Value': value,
             })
         body = {'ServiceCode': 'AmazonEC2', 'Filters': api_filters}
-        result = []
         resp = pricing.get_products(**body)
-        result.extend([json.loads(r) for r in resp['PriceList']])
-        while resp.get('NextToken'):
+        while True:
+            for item in resp['PriceList']:
+                yield json.loads(item)
+            if not resp.get('NextToken'):
+                break
             resp = pricing.get_products(**body, NextToken=resp['NextToken'])
-            result.extend([json.loads(r) for r in resp['PriceList']])
-        return result
+
+    def get_pricing(self, filters):
+        return list(self.iter_pricing(filters))
 
     @staticmethod
     def _format_prices(prices):
@@ -1892,6 +1897,13 @@ class Aws(S3CloudMixin):
             return []
         prices_infos = self.get_pricing(filters)
         return self._format_prices(prices_infos)
+
+    def iter_prices(self, filters):
+        """Streaming variant of get_prices"""
+        if not filters:
+            return
+        for sku_info in self.iter_pricing(filters):
+            yield self._format_prices([sku_info])[0]
 
     @property
     def ssm(self):

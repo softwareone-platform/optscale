@@ -7,3 +7,4 @@ import insider.insider_api.handlers.v2.instances
 import insider.insider_api.handlers.v2.flavors_generation
 import insider.insider_api.handlers.v2.relevant_flavors
 import insider.insider_api.handlers.v2.architectures
+import insider.insider_api.handlers.v2.health

@@ -93,3 +93,6 @@ class Err(enum.Enum):
     OI0024 = [
         "%s is required for cloud %s"
     ]
+    OI0025 = [
+        "Service is busy, retry later"
+    ]

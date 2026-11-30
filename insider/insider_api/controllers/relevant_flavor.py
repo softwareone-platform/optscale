@@ -6,7 +6,6 @@ import etcd
 from botocore.exceptions import ClientError as AwsClientError
 from collections import defaultdict
 from grpc._channel import _InactiveRpcError
-from pymongo import MongoClient
 from tools.optscale_exceptions.common_exc import (
     NotFoundException, WrongArgumentsException)
 from tools.cloud_adapter.clouds.alibaba import Alibaba
@@ -18,10 +17,12 @@ from tools.cloud_adapter.clouds.nebius import Nebius, PLATFORMS
 from insider.insider_api.exceptions import Err
 from insider.insider_api.controllers.flavor import FlavorController
 from insider.insider_api.controllers.base import (BaseAsyncControllerWrapper,
-                                                  CachedThreadPoolExecutor)
+                                                  SharedResources)
 from insider.insider_api.utils import handle_credentials_error
 
 LOG = logging.getLogger(__name__)
+AWS_FLAVOR_FIELDS = ('instanceType', 'instanceFamily', 'vcpu', 'memory',
+                     'location', 'price')
 
 
 def extract_substring_between(string, sub_1, sub_2):
@@ -30,17 +31,21 @@ def extract_substring_between(string, sub_1, sub_2):
 
 
 class BaseProvider:
-    def __init__(self, config_cl):
+    def __init__(self, config_cl, resources=None):
         self._config_cl = config_cl
-        self._mongo_client = None
+        self._resources = (resources if resources is not None
+                           else SharedResources(config_cl))
         self._cloud_adapter = None
 
     @property
     def mongo_client(self):
-        if not self._mongo_client:
-            mongo_params = self._config_cl.mongo_params()
-            self._mongo_client = MongoClient(mongo_params[0])
-        return self._mongo_client
+        return self._resources.mongo_client
+
+    def cloud_executor(self):
+        return self._resources.cloud_executor(self.mongo_client)
+
+    def get_adapter(self, adapter_cls, config):
+        return self._resources.adapters.get(adapter_cls, config)
 
     @property
     def cloud_adapter(self):
@@ -87,7 +92,7 @@ class AlibabaProvider(BaseProvider):
                     '/service_credentials/alibaba')
             except etcd.EtcdKeyNotFound:
                 raise WrongArgumentsException(Err.OI0023, ['alibaba'])
-            self._cloud_adapter = Alibaba(config)
+            self._cloud_adapter = self.get_adapter(Alibaba, config)
         return self._cloud_adapter
 
     def _extract_cpu(self, flavor):
@@ -137,7 +142,7 @@ class AlibabaProvider(BaseProvider):
         result = defaultdict(lambda: defaultdict(dict))
         region_flavors_map = defaultdict(lambda: defaultdict(dict))
         available_flavors_map = defaultdict(list)
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             futures_map = defaultdict(tuple)
             for region in regions:
                 future = executor.submit(self.get_available_flavors, region)
@@ -173,7 +178,7 @@ class AlibabaProvider(BaseProvider):
 
     def set_flavors_prices(self, region_flavors_map, **kwargs):
         currency_conversion_rate = kwargs.get('currency_conversion_rate')
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             future_region_map = defaultdict(tuple)
             for region, flavors in region_flavors_map.items():
                 if not flavors:
@@ -228,7 +233,7 @@ class AzureProvider(BaseProvider):
                     '/service_credentials/azure')
             except etcd.EtcdKeyNotFound:
                 raise WrongArgumentsException(Err.OI0023, ['azure'])
-            self._cloud_adapter = Azure(config)
+            self._cloud_adapter = self.get_adapter(Azure, config)
         return self._cloud_adapter
 
     @staticmethod
@@ -262,7 +267,7 @@ class AzureProvider(BaseProvider):
     @handle_credentials_error(AuthorizationException)
     def get_relevant_flavors(self, **kwargs):
         regions = self.get_regions(kwargs['region'])
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             flavors_future = executor.submit(self.get_azure_flavors)
         flavors_info = flavors_future.result()
         flavors = {}
@@ -327,7 +332,7 @@ class AwsProvider(BaseProvider):
                     '/service_credentials/aws')
             except etcd.EtcdKeyNotFound:
                 raise WrongArgumentsException(Err.OI0023, ['aws'])
-            self._cloud_adapter = Aws(config)
+            self._cloud_adapter = self.get_adapter(Aws, config)
         return self._cloud_adapter
 
     def _extract_cpu(self, flavor):
@@ -364,11 +369,18 @@ class AwsProvider(BaseProvider):
     def get_aws_prices(self, body):
         return self.cloud_adapter.get_prices(body)
 
+    def get_aws_region_flavors(self, body):
+        # every EC2 on-demand product of a region is tens of MB of JSON;
+        # stream it and keep only the fields the response needs, so the
+        # cached entry is small and the raw pages are released as we go
+        return [{k: p.get(k) for k in AWS_FLAVOR_FIELDS}
+                for p in self.cloud_adapter.iter_prices(body)]
+
     @handle_credentials_error(AwsClientError)
     def get_relevant_flavors(self, **kwargs):
         regions = self.get_regions(kwargs['region'])
         result = []
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             futures = []
             for region in regions:
                 body = {
@@ -378,7 +390,8 @@ class AwsProvider(BaseProvider):
                     'regionCode': region,
                     'operatingSystem': 'Linux',
                 }
-                futures.append(executor.submit(self.get_aws_prices, body))
+                futures.append(executor.submit(
+                    self.get_aws_region_flavors, body))
             for f in futures:
                 res = f.result()
                 if not res:
@@ -424,7 +437,7 @@ class GcpProvider(BaseProvider):
                     '/service_credentials/gcp')
             except etcd.EtcdKeyNotFound:
                 raise WrongArgumentsException(Err.OI0023, ['gcp'])
-            self._cloud_adapter = Gcp(config)
+            self._cloud_adapter = self.get_adapter(Gcp, config)
         return self._cloud_adapter
 
     def _format_flavor(self, obj, **kwargs):
@@ -454,7 +467,7 @@ class GcpProvider(BaseProvider):
         currency_conversion_rate = kwargs.get('currency_conversion_rate')
         if not currency_conversion_rate:
             currency = 'USD'
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             futures = []
             for region in regions:
                 futures.append(executor.submit(
@@ -482,7 +495,7 @@ class NebiusProvider(BaseProvider):
                     '/service_credentials/nebius')
             except etcd.EtcdKeyNotFound:
                 raise WrongArgumentsException(Err.OI0023, ['nebius'])
-            self._cloud_adapter = Nebius(config)
+            self._cloud_adapter = self.get_adapter(Nebius, config)
         return self._cloud_adapter
 
     @staticmethod
@@ -574,7 +587,8 @@ class RelevantFlavorProvider:
 class RelevantFlavorController(FlavorController):
     def get(self, cloud_type, **kwargs):
         provider = RelevantFlavorProvider.get_provider(cloud_type)
-        return provider(self._config).get_relevant_flavors(**kwargs)
+        return provider(self._config, resources=self._resources
+                        ).get_relevant_flavors(**kwargs)
 
 
 class RelevantFlavorAsyncController(BaseAsyncControllerWrapper):

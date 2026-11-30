@@ -4,8 +4,7 @@ from tools.cloud_adapter.clouds.alibaba import Alibaba
 from tools.cloud_adapter.clouds.aws import Aws
 from tools.cloud_adapter.clouds.azure import Azure
 from insider.insider_api.controllers.base import (
-    BaseController, BaseAsyncControllerWrapper, CachedThreadPoolExecutor,
-    CachedCloudCaller
+    BaseController, BaseAsyncControllerWrapper
 )
 
 ARCH_ALIASES = {
@@ -19,7 +18,7 @@ LOG = logging.getLogger(__name__)
 class ArchitectureController(BaseController):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.caller = CachedCloudCaller(self.mongo_client)
+        self.caller = self.cloud_caller()
         self.cloud_account_id = None
         self._aws = None
         self._azure = None
@@ -36,7 +35,7 @@ class ArchitectureController(BaseController):
             if self.cloud_account_id:
                 cloud_acc = self.get_cloud_account(self.cloud_account_id)
                 config = cloud_acc['config']
-            self._aws = Aws(config)
+            self._aws = self.get_adapter(Aws, config)
         return self._aws
 
     @property
@@ -46,7 +45,7 @@ class ArchitectureController(BaseController):
             if self.cloud_account_id:
                 cloud_acc = self.get_cloud_account(self.cloud_account_id)
                 config = cloud_acc['config']
-            self._azure = Azure(config)
+            self._azure = self.get_adapter(Azure, config)
         return self._azure
 
     @property
@@ -56,7 +55,7 @@ class ArchitectureController(BaseController):
             if self.cloud_account_id:
                 cloud_acc = self.get_cloud_account(self.cloud_account_id)
                 config = cloud_acc['config']
-            self._alibaba = Alibaba(config)
+            self._alibaba = self.get_adapter(Alibaba, config)
         return self._alibaba
 
     def _get_aws_flavors(self, region):
@@ -130,7 +129,7 @@ class ArchitectureController(BaseController):
             return arch['architecture']
         result = 'Unknown'
         updates = []
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             func = function_map[cloud_type]
             try:
                 arch_future = executor.submit(func, region=region)

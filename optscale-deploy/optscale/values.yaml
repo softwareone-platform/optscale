@@ -485,6 +485,25 @@ insider_api:
     type: ClusterIP
     externalPort: 80
     internalPort: 8945
+  cpu_request: 200m
+  memory_request: 512
+  memory_limit: 2048
+  malloc_arena_max: 2
+  # threads running controller methods and the in-flight limit above which
+  # requests are refused with 503 + Retry-After
+  request_workers: 30
+  max_in_flight: 60
+  # threads one request may use for cloud calls (was 50)
+  cloud_call_workers: 8
+  # in-process copy of the hottest insider.cache entries
+  local_cache_size: 32
+  local_cache_ttl: 900
+  probes:
+    readiness_initial_delay_seconds: 10
+    liveness_initial_delay_seconds: 60
+    period_seconds: 30
+    timeout_seconds: 5
+    failure_threshold: 3
 
 slacker:
   name: &slacker_name slacker

@@ -228,7 +228,7 @@ class TestRelevantFlavorsApi(TestBase):
 
     def test_aws_flavors(self):
         self.aws_cad.list_regions.return_value = ['us-east-1']
-        self.aws_cad.get_prices.return_value = [
+        self.aws_cad.iter_prices.return_value = [
             {'memory': '8 GiB', 'vcpu': '2', 'locationType': 'AWS Region',
              'instanceFamily': 'General purpose', 'operatingSystem': 'Linux',
              'regionCode': 'us-east-1', 'instanceType': 'm2a.16xlarge',

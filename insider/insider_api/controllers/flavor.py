@@ -13,9 +13,7 @@ from tools.cloud_adapter.exceptions import (RegionNotFoundException,
 from tools.optscale_exceptions.common_exc import (
     WrongArgumentsException, ForbiddenException as OptForbidden)
 from insider.insider_api.controllers.base import (BaseController,
-                                                  BaseAsyncControllerWrapper,
-                                                  CachedThreadPoolExecutor,
-                                                  CachedCloudCaller)
+                                                  BaseAsyncControllerWrapper)
 from botocore.exceptions import ClientError as AwsClientError
 from insider.insider_api.utils import handle_credentials_error
 
@@ -29,7 +27,7 @@ class TypeNotMatchedException(Exception):
 class FlavorController(BaseController):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.caller = CachedCloudCaller(self.mongo_client)
+        self.caller = self.cloud_caller()
         self._aws = None
         self._azure = None
         self._alibaba = None
@@ -42,7 +40,7 @@ class FlavorController(BaseController):
             if self.cloud_account_id:
                 cloud_acc = self.get_cloud_account(self.cloud_account_id)
                 config = cloud_acc['config']
-            self._aws = Aws(config)
+            self._aws = self.get_adapter(Aws, config)
         return self._aws
 
     @property
@@ -52,7 +50,7 @@ class FlavorController(BaseController):
             if self.cloud_account_id:
                 cloud_acc = self.get_cloud_account(self.cloud_account_id)
                 config = cloud_acc['config']
-            self._azure = Azure(config)
+            self._azure = self.get_adapter(Azure, config)
         return self._azure
 
     @property
@@ -62,7 +60,7 @@ class FlavorController(BaseController):
             if self.cloud_account_id:
                 cloud_acc = self.get_cloud_account(self.cloud_account_id)
                 config = cloud_acc['config']
-            self._alibaba = Alibaba(config)
+            self._alibaba = self.get_adapter(Alibaba, config)
         return self._alibaba
 
     @cached_property
@@ -72,7 +70,7 @@ class FlavorController(BaseController):
             cloud_acc = self.get_cloud_account(self.cloud_account_id)
             if 'pricing_data' in cloud_acc['config']:
                 config = cloud_acc['config']
-        return Gcp(config)
+        return self.get_adapter(Gcp, config)
 
     @cached_property
     def nebius(self):
@@ -80,7 +78,7 @@ class FlavorController(BaseController):
         config = cloud_acc.get('config')
         if not config:
             raise ValueError('Cloud account %s is not found' % self.cloud_account_id)
-        return Nebius(config)
+        return self.get_adapter(Nebius, config)
 
     def find_flavor(self, cloud_type, resource_type, region,
                     family_specs, mode, cloud_account_id=None, **kwargs):
@@ -123,7 +121,8 @@ class FlavorController(BaseController):
         ).sort(
             [('completed_at', -1)])
         pricing_query = {
-            'armSkuName': {'$regex': instance_family},
+            # anchored so the index on armSkuName is used as a range
+            'armSkuName': {'$regex': '^' + instance_family},
             'type': 'Consumption',
             'serviceName': 'Virtual Machines',
             'armRegionName': region,
@@ -194,7 +193,7 @@ class FlavorController(BaseController):
             return {}
         source_flavor_id = family_specs['source_flavor_id']
         instance_family = re.sub(r'[0-9]+', '[0-9]+', source_flavor_id, 1)
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             locations_future = executor.submit(self.get_azure_locations)
             locations = locations_future.result()
             location = locations.get(region)
@@ -274,7 +273,7 @@ class FlavorController(BaseController):
         if not os_type or os_type == 'NA':
             os_type = 'Linux'
         preinstalled = additional_params.get('preinstalled') or 'NA'
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             regions_future = executor.submit(
                 self.aws.get_region_name_code_map)
             names_to_codes_map = regions_future.result()
@@ -322,7 +321,7 @@ class FlavorController(BaseController):
         additional_params = additional_params or {}
         vcpu = additional_params.get('cpu', 0)
         source_flavor_id = family_specs['source_flavor_id']
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             try:
                 all_flavors = executor.submit(
                     self.alibaba.get_all_flavors, region).result()
@@ -387,7 +386,7 @@ class FlavorController(BaseController):
         use_usd_price = False
         if conversion_rate:
             use_usd_price = True
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             try:
                 instance_types = executor.submit(
                     self.gcp.get_instance_types_priced, region,
@@ -454,7 +453,7 @@ class FlavorController(BaseController):
         platform_name = family_specs['source_flavor_id']
         cpu_fraction = family_specs['cpu_fraction']
         currency = additional_params.get('currency', 'USD')
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             # add cloud_account_id to not use cached prices for
             # other nebius cloud accounts
             skus = executor.submit(
@@ -534,7 +533,7 @@ class FlavorController(BaseController):
         family_flavors = [x for x in all_flavors
                           if x.id.startswith(flavor_family) and x.cores == vcpu]
 
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             skus = executor.submit(
                 self.nebius.get_prices, currency=currency,
                 cloud_account_id=self.cloud_account_id).result()
@@ -573,7 +572,7 @@ class FlavorController(BaseController):
         additional_params = additional_params or {}
         vcpu = additional_params.get('cpu', 0)
         source_flavor_id = family_specs.pop('source_flavor_id')
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             try:
                 all_flavors_future = executor.submit(
                     self.alibaba.get_all_rds_flavors, region)

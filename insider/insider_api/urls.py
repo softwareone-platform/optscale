@@ -11,6 +11,7 @@ class Urls:
         'relevant_flavors': r"%s/cloud_types/(?P<cloud_type>[^/]+)/relevant_flavors",
         'architecture': r"%s/cloud_types/(?P<cloud_type>[^/]+)/architecture",
         'swagger': r'%s/swagger/(.*)',
+        'health': r"%s/health",
     }
 
     def __init__(self):

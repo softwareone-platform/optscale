@@ -60,3 +60,37 @@ spec:
           value: {{ .Values.etcd.service.name }}
         - name: HX_ETCD_PORT
           value: {{ .Values.etcd.service.externalPort | quote }}
+        - name: MALLOC_ARENA_MAX
+          value: {{ $config.malloc_arena_max | quote }}
+        - name: INSIDER_API_REQUEST_WORKERS
+          value: {{ $config.request_workers | quote }}
+        - name: INSIDER_API_MAX_IN_FLIGHT
+          value: {{ $config.max_in_flight | quote }}
+        - name: INSIDER_API_CLOUD_CALL_WORKERS
+          value: {{ $config.cloud_call_workers | quote }}
+        - name: INSIDER_API_LOCAL_CACHE_SIZE
+          value: {{ $config.local_cache_size | quote }}
+        - name: INSIDER_API_LOCAL_CACHE_TTL
+          value: {{ $config.local_cache_ttl | quote }}
+        resources:
+          requests:
+            cpu: {{ $config.cpu_request }}
+            memory: {{ $config.memory_request }}Mi
+          limits:
+            memory: {{ $config.memory_limit }}Mi
+        readinessProbe:
+          httpGet:
+            path: /insider/v2/health
+            port: {{ $config.service.internalPort }}
+          initialDelaySeconds: {{ $config.probes.readiness_initial_delay_seconds }}
+          periodSeconds: {{ $config.probes.period_seconds }}
+          timeoutSeconds: {{ $config.probes.timeout_seconds }}
+          failureThreshold: {{ $config.probes.failure_threshold }}
+        livenessProbe:
+          httpGet:
+            path: /insider/v2/health
+            port: {{ $config.service.internalPort }}
+          initialDelaySeconds: {{ $config.probes.liveness_initial_delay_seconds }}
+          periodSeconds: {{ $config.probes.period_seconds }}
+          timeoutSeconds: {{ $config.probes.timeout_seconds }}
+          failureThreshold: {{ $config.probes.failure_threshold }}

@@ -930,6 +930,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "apispec" },
+    { name = "cachetools" },
     { name = "cloud-adapter" },
     { name = "config-client" },
     { name = "optscale-exceptions" },
@@ -954,6 +955,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "apispec", specifier = "==6.3.1" },
+    { name = "cachetools", specifier = "==5.5.2" },
     { name = "cloud-adapter", directory = "../../tools/cloud_adapter" },
     { name = "config-client", directory = "../../optscale_client/config_client" },
     { name = "optscale-exceptions", directory = "../../tools/optscale_exceptions" },

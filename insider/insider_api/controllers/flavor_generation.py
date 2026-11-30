@@ -2,8 +2,7 @@ import re
 from tools.cloud_adapter.exceptions import RegionNotFoundException
 from tools.optscale_exceptions.common_exc import WrongArgumentsException
 from insider.insider_api.exceptions import Err
-from insider.insider_api.controllers.base import (BaseAsyncControllerWrapper,
-                                                  CachedThreadPoolExecutor)
+from insider.insider_api.controllers.base import BaseAsyncControllerWrapper
 from insider.insider_api.controllers.flavor import FlavorController
 from botocore.exceptions import ClientError as AwsClientError
 from insider.insider_api.utils import handle_credentials_error
@@ -106,7 +105,7 @@ class FlavorGenerationController(FlavorController):
         if not os_type or os_type == 'NA':
             os_type = 'Linux'
         preinstalled = preinstalled or 'NA'
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             names_to_codes_map = executor.submit(
                 self.aws.get_region_name_code_map).result()
             if region not in names_to_codes_map.values():
@@ -168,7 +167,7 @@ class FlavorGenerationController(FlavorController):
         if os_type not in [linux_key, windows_key]:
             return {}
         proposed_prices = []
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             flavor_map = executor.submit(self.get_azure_flavors).result()
             flavor_info = flavor_map.get(current_flavor, {})
             flavor_family = flavor_info.get('family')
@@ -275,7 +274,7 @@ class FlavorGenerationController(FlavorController):
 
     def find_alibaba_flavor_generation(self, region, current_flavor,
                                        currency='USD', **_kwargs):
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             try:
                 all_flavors = executor.submit(
                     self.alibaba.get_all_flavors, region).result()

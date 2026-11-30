@@ -1,11 +1,11 @@
 import logging
 import re
 from datetime import timedelta
-from pymongo import MongoClient, UpdateOne
+from pymongo import UpdateOne
 from requests.exceptions import HTTPError
 
 from insider.insider_api.controllers.base import (
-    BaseController, BaseAsyncControllerWrapper)
+    BaseController, BaseAsyncControllerWrapper, SharedResources)
 from insider.insider_api.exceptions import Err
 
 from tools.cloud_adapter.clouds.alibaba import Alibaba
@@ -18,22 +18,24 @@ from insider.insider_api.utils import handle_credentials_error
 from tools.optscale_time import utcnow
 
 LOG = logging.getLogger(__name__)
+PRICES_WRITE_BATCH = 500
 
 
 class BaseProvider:
-    def __init__(self, config_cl, rest_client=None):
+    def __init__(self, config_cl, rest_client=None, resources=None):
         self._config_cl = config_cl
-        self._mongo_client = None
+        self._resources = (resources if resources is not None
+                           else SharedResources(config_cl))
         self.rest_client = rest_client
         self._cloud_adapter = None
         self.cloud_account_id = None
 
     @property
     def mongo_client(self):
-        if not self._mongo_client:
-            mongo_params = self._config_cl.mongo_params()
-            self._mongo_client = MongoClient(mongo_params[0])
-        return self._mongo_client
+        return self._resources.mongo_client
+
+    def get_adapter(self, adapter_cls, config):
+        return self._resources.adapters.get(adapter_cls, config)
 
     @property
     def prices_collection(self):
@@ -79,8 +81,8 @@ class BaseProvider:
 
 
 class AwsProvider(BaseProvider):
-    def __init__(self, config_cl, rest_client=None):
-        super().__init__(config_cl, rest_client)
+    def __init__(self, config_cl, rest_client=None, resources=None):
+        super().__init__(config_cl, rest_client, resources)
         self.os_map = {
             'rhel': 'RHEL',
             'windows': 'Windows',
@@ -98,7 +100,7 @@ class AwsProvider(BaseProvider):
     def cloud_adapter(self):
         if self._cloud_adapter is None:
             config = self._config_cl.read_branch('/service_credentials/aws')
-            self._cloud_adapter = Aws(config)
+            self._cloud_adapter = self.get_adapter(Aws, config)
         return self._cloud_adapter
 
     @property
@@ -180,17 +182,22 @@ class AwsProvider(BaseProvider):
         if not price_infos:
             query.pop('updated_at', None)
             query.pop('instanceType', None)
-            res = self.cloud_adapter.get_prices(query)
+            # the whole region is downloaded (the pricing API cannot filter
+            # by family); stream it and persist in batches so only one
+            # batch of raw products is in memory at a time
             updates = []
-            for price_info in res:
+            for price_info in self.cloud_adapter.iter_prices(query):
                 price_info['updated_at'] = now
-                if regex.match(price_info.get('instanceType')):
+                if regex.match(price_info.get('instanceType') or ''):
                     price_infos.append(price_info)
                 updates.append(UpdateOne(
                     filter={'sku': price_info['sku']},
                     update={'$set': price_info},
                     upsert=True,
                 ))
+                if len(updates) >= PRICES_WRITE_BATCH:
+                    self.prices_collection.bulk_write(updates)
+                    updates = []
             if updates:
                 self.prices_collection.bulk_write(updates)
         return price_infos
@@ -259,7 +266,7 @@ class AzureProvider(BaseProvider):
     def cloud_adapter(self):
         if self._cloud_adapter is None:
             config = self._config_cl.read_branch('/service_credentials/azure')
-            self._cloud_adapter = Azure(config)
+            self._cloud_adapter = self.get_adapter(Azure, config)
         return self._cloud_adapter
 
     @property
@@ -280,7 +287,7 @@ class AzureProvider(BaseProvider):
         query = {
             'type': 'Consumption',
             'serviceName': 'Virtual Machines',
-            'armSkuName': re.compile(flavor, re.IGNORECASE),
+            'armSkuName': re.compile('^' + flavor, re.IGNORECASE),
             'armRegionName': region,
             '$or': [
                 {'effectiveEndDate': {'$gte': now}},
@@ -324,7 +331,7 @@ class AlibabaProvider(BaseProvider):
                 except HTTPError:
                     raise WrongArgumentsException(Err.OI0008, ['cloud_account_id'])
                 config = cloud_acc['config']
-            self._cloud_adapter = Alibaba(config)
+            self._cloud_adapter = self.get_adapter(Alibaba, config)
         return self._cloud_adapter
 
     def _load_flavor_prices(self, region, flavor, os_type='linux',
@@ -402,7 +409,7 @@ class GcpProvider(BaseProvider):
                     raise WrongArgumentsException(Err.OI0008, ['cloud_account_id'])
                 if 'pricing_data' in cloud_acc['config']:
                     config = cloud_acc['config']
-            self._cloud_adapter = Gcp(config)
+            self._cloud_adapter = self.get_adapter(Gcp, config)
         return self._cloud_adapter
 
     def _load_flavor_prices(
@@ -519,7 +526,8 @@ class FlavorPriceController(BaseController):
         currency_conversion_rate = kwargs.get('currency_conversion_rate')
         cloud_account_id = kwargs.get('cloud_account_id')
         provider = PricesProvider.get_provider(cloud_type)
-        return provider(self._config, self.rest_client).get_flavor_prices(
+        return provider(self._config, self.rest_client,
+                        resources=self._resources).get_flavor_prices(
             region, flavor, os_type, preinstalled, billing_method, quantity,
             currency, currency_conversion_rate, cloud_account_id)
 
@@ -546,7 +554,8 @@ class FamilyPriceController(FlavorPriceController):
         os_type = kwargs.get('os_type') or 'Linux'
         currency = kwargs.get('currency') or 'USD'
         provider = PricesProvider.get_provider(cloud_type)
-        return provider(self._config, self.rest_client).get_family_prices(
+        return provider(self._config, self.rest_client,
+                        resources=self._resources).get_family_prices(
             instance_family=instance_family, region=region, os_type=os_type,
             currency=currency
         )

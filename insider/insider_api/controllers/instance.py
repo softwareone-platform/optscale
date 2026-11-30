@@ -6,9 +6,7 @@ from tools.cloud_adapter.exceptions import InvalidParameterException
 from tools.optscale_exceptions.common_exc import WrongArgumentsException
 from insider.insider_api.exceptions import Err
 from insider.insider_api.controllers.base import (BaseController,
-                                                  BaseAsyncControllerWrapper,
-                                                  CachedThreadPoolExecutor,
-                                                  CachedCloudCaller)
+                                                  BaseAsyncControllerWrapper)
 
 LOG = logging.getLogger(__name__)
 YEAR_IN_SEC = 365 * 24 * 60 * 60
@@ -17,7 +15,7 @@ YEAR_IN_SEC = 365 * 24 * 60 * 60
 class InstanceController(BaseController):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.caller = CachedCloudCaller(self.mongo_client)
+        self.caller = self.cloud_caller()
         self._aws = None
         self._nebius = None
         self.cloud_account_id = None
@@ -29,7 +27,7 @@ class InstanceController(BaseController):
             if self.cloud_account_id:
                 cloud_acc = self.get_cloud_account(self.cloud_account_id)
                 config = cloud_acc['config']
-            self._aws = Aws(config)
+            self._aws = self.get_adapter(Aws, config)
         return self._aws
 
     @property
@@ -40,7 +38,7 @@ class InstanceController(BaseController):
         else:
             raise ValueError(
                 'Cloud account %s is not found' % self.cloud_account_id)
-        return Nebius(config)
+        return self.get_adapter(Nebius, config)
 
     def find_aws_reserved_instances(self, **params):
         product_description = params.get('product_description')
@@ -50,7 +48,7 @@ class InstanceController(BaseController):
         max_duration = params.get('max_duration')
         include_marketplace = params.get('include_marketplace')
 
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             try:
                 all_reserved_instances_offerings = executor.submit(
                     self.aws.get_reserved_instances_offerings,
@@ -80,7 +78,7 @@ class InstanceController(BaseController):
         max_duration = params.get('max_duration')
         currency = params.get('currency', 'USD')
         sku_regex = '%s, committed usage for (.*)' % flavor
-        with CachedThreadPoolExecutor(self.mongo_client) as executor:
+        with self.cloud_executor() as executor:
             # add cloud_account_id to not use cached prices for
             # other nebius cloud accounts
             skus = executor.submit(

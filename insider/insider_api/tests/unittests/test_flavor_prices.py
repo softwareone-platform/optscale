@@ -666,7 +666,10 @@ class TestFlavorPricesApi(TestBase):
 
     def test_aws_valid_params_empty(self):
         with patch('insider.insider_api.controllers.flavor_price.AwsProvider.'
-                   'cloud_adapter.get_prices', return_value=[]):
+                   'cloud_adapter.get_prices', return_value=[]), \
+                patch('insider.insider_api.controllers.flavor_price.'
+                      'AwsProvider.cloud_adapter.iter_prices',
+                      return_value=iter([])):
             code, res = self.client.get_flavor_prices(**self.aws_valid_params)
             self.assertEqual(code, 200)
             self.assertListEqual(res.get('prices'), [])
