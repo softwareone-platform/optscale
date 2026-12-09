@@ -52,6 +52,7 @@ import {
   GCP_TENANT_CREDENTIALS_FIELD_NAMES,
   KUBERNETES_CREDENTIALS_FIELD_NAMES,
   getFocusConfigParams,
+  getRegionScopeConfigParams,
   isFocusAutoImport
 } from "components/DataSourceCredentialFields";
 import FocusMappingEditor, {
@@ -185,6 +186,7 @@ const getAwsRootParameters = (formData: FieldValues, connectionType: string) => 
     config: {
       access_key_id: formData[AWS_ROOT_CREDENTIALS_FIELD_NAMES.ACCESS_KEY_ID],
       secret_access_key: formData[AWS_ROOT_CREDENTIALS_FIELD_NAMES.SECRET_ACCESS_KEY],
+      ...getRegionScopeConfigParams(formData),
       ...(connectionType !== CONNECTION_TYPES.AWS_MEMBER ? extraParams : { linked: true })
     }
   };
@@ -213,6 +215,7 @@ const getAwsAssumedRoleParameters = (formData: FieldValues, connectionType: stri
       formData[AWS_ROLE_CREDENTIALS_FIELD_NAMES.ASSUME_ROLE_EXTERNAL_ID]
         ? { assume_role_external_id: formData[AWS_ROLE_CREDENTIALS_FIELD_NAMES.ASSUME_ROLE_EXTERNAL_ID] }
         : {}),
+      ...getRegionScopeConfigParams(formData),
       ...(connectionType !== CONNECTION_TYPES.AWS_MEMBER
         ? extraParams
         : {
