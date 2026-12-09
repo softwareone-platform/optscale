@@ -6,6 +6,7 @@ import {
   AwsBillingBucket,
   AwsExportType,
   AwsLinkedCredentials,
+  AwsRegionScope,
   AwsRootCredentials,
   AwsUseAwsEdpDiscount,
   AWS_ROLE_CREDENTIALS_FIELD_NAMES
@@ -60,12 +61,18 @@ const AwsCredentials = ({ config }) => {
         );
       }
       case "accessKeyLinked":
-        return <AwsLinkedCredentials />;
+        return (
+          <>
+            <AwsLinkedCredentials />
+            <AwsRegionScope />
+          </>
+        );
       case "accessKey":
       default:
         return (
           <>
             <AwsRootCredentials />
+            <AwsRegionScope />
             <AwsUseAwsEdpDiscount />
             <CostAndUsageReport />
           </>

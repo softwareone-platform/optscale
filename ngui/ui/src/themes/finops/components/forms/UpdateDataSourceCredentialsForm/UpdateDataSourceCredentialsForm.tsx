@@ -22,6 +22,8 @@ import {
   getFocusAccessKeyId,
   getFocusDefaultValues,
   getFocusUpdateConfigParams,
+  getRegionScopeConfigParams,
+  getRegionScopeDefaultValues,
   isFocusAutoImport
 } from "components/DataSourceCredentialFields";
 import FormButtonsWrapper from "components/FormButtonsWrapper";
@@ -231,6 +233,7 @@ const getConfig = (type, config, dataSourceProps) => {
               [AWS_ROOT_UPDATE_DATA_EXPORT_PARAMETERS]: false,
               [AWS_USE_AWS_EDP_DISCOUNT_FIELD_NAMES.USE_EDP_DISCOUNT]: config.use_edp_discount ?? false,
               [AWS_EXPORT_TYPE_FIELD_NAMES.CUR_VERSION]: config.cur_version ?? AWS_ROOT_CONNECT_CUR_VERSION.CUR_2,
+              ...getRegionScopeDefaultValues(config),
               ...billingBucketFields
             };
           }
@@ -239,7 +242,8 @@ const getConfig = (type, config, dataSourceProps) => {
             return {
               [AWS_ROLE_CREDENTIALS_FIELD_NAMES.ASSUME_ROLE_ACCOUNT_ID]: dataSourceProps.accountId,
               [AWS_LINKED_CREDENTIALS_FIELD_NAMES.ACCESS_KEY_ID]: config.access_key_id,
-              [AWS_LINKED_CREDENTIALS_FIELD_NAMES.SECRET_ACCESS_KEY]: ""
+              [AWS_LINKED_CREDENTIALS_FIELD_NAMES.SECRET_ACCESS_KEY]: "",
+              ...getRegionScopeDefaultValues(config)
             };
           }
 
@@ -250,6 +254,7 @@ const getConfig = (type, config, dataSourceProps) => {
             [AWS_ROOT_UPDATE_DATA_EXPORT_PARAMETERS]: false,
             [AWS_USE_AWS_EDP_DISCOUNT_FIELD_NAMES.USE_EDP_DISCOUNT]: config.use_edp_discount ?? false,
             [AWS_EXPORT_TYPE_FIELD_NAMES.CUR_VERSION]: config.cur_version ?? AWS_ROOT_CONNECT_CUR_VERSION.CUR_2,
+            ...getRegionScopeDefaultValues(config),
             ...billingBucketFields
           };
         },
@@ -269,7 +274,8 @@ const getConfig = (type, config, dataSourceProps) => {
                     assume_role_account_id: formData[AWS_ROLE_CREDENTIALS_FIELD_NAMES.ASSUME_ROLE_ACCOUNT_ID],
                     assume_role_name: formData[AWS_ROLE_CREDENTIALS_FIELD_NAMES.ASSUME_ROLE_NAME],
                     ...externalIdParam,
-                    linked: true
+                    linked: true,
+                    ...getRegionScopeConfigParams(formData)
                   }
                 }
               : {
@@ -283,7 +289,8 @@ const getConfig = (type, config, dataSourceProps) => {
                     bucket_name: formData[AWS_BILLING_BUCKET_FIELD_NAMES.BUCKET_NAME],
                     report_name: formData[AWS_BILLING_BUCKET_FIELD_NAMES.EXPORT_NAME],
                     region_name: formData[AWS_BILLING_BUCKET_FIELD_NAMES.REGION_NAME] || undefined,
-                    bucket_prefix: formData[AWS_BILLING_BUCKET_FIELD_NAMES.BUCKET_PREFIX]
+                    bucket_prefix: formData[AWS_BILLING_BUCKET_FIELD_NAMES.BUCKET_PREFIX],
+                    ...getRegionScopeConfigParams(formData)
                   }
                 };
           }
@@ -292,7 +299,8 @@ const getConfig = (type, config, dataSourceProps) => {
               config: {
                 access_key_id: formData[AWS_LINKED_CREDENTIALS_FIELD_NAMES.ACCESS_KEY_ID],
                 secret_access_key: formData[AWS_LINKED_CREDENTIALS_FIELD_NAMES.SECRET_ACCESS_KEY],
-                linked: true
+                linked: true,
+                ...getRegionScopeConfigParams(formData)
               }
             };
           }
@@ -303,6 +311,7 @@ const getConfig = (type, config, dataSourceProps) => {
               secret_access_key: formData[AWS_ROOT_CREDENTIALS_FIELD_NAMES.SECRET_ACCESS_KEY],
               config_scheme: AWS_ROOT_CONNECT_CONFIG_SCHEMES.BUCKET_ONLY,
               use_edp_discount: formData[AWS_USE_AWS_EDP_DISCOUNT_FIELD_NAMES.USE_EDP_DISCOUNT],
+              ...getRegionScopeConfigParams(formData),
               ...(formData[AWS_ROOT_UPDATE_DATA_EXPORT_PARAMETERS]
                 ? {
                     cur_version: Number(formData[AWS_EXPORT_TYPE_FIELD_NAMES.CUR_VERSION]),
