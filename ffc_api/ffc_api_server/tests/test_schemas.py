@@ -24,6 +24,8 @@ from ffc_api.ffc_api_server.app.schemas.datasources import (
     DataSourceAdd,
     DataSourceRead,
     DataSourceWithExpenses,
+    ReportImportRead,
+    ReportImportState,
 )
 from ffc_api.ffc_api_server.app.schemas.organizations import (
     EXCLUDED_CURRENCIES,
@@ -218,3 +220,64 @@ def test_datasource_add_defaults():
 def test_user_create_validates_the_email():
     with pytest.raises(ValidationError):
         UserCreate(email="not-an-email", display_name="Alex", password="secret")
+
+
+@pytest.mark.parametrize(
+    ("db_state", "expected"),
+    [
+        ("SCHEDULED", ReportImportState.SCHEDULED),
+        ("IN_PROGRESS", ReportImportState.IN_PROGRESS),
+        ("COMPLETED", ReportImportState.COMPLETED),
+        ("FAILED", ReportImportState.FAILED),
+    ],
+)
+def test_report_import_read_normalizes_state(db_state: str, expected: ReportImportState):
+    report_import = ReportImportRead(
+        id="239f6e66-e1bc-48c0-96b9-d4f892dfb34d",
+        created_at=1796824953,
+        state=db_state,
+    )
+
+    assert report_import.state is expected
+
+
+def test_report_import_read_converts_timestamps():
+    report_import = ReportImportRead(
+        id="8072c416-a69a-4742-94f4-165d4f4f313f",
+        created_at=1796817741,
+        updated_at=1796817850,
+        state="COMPLETED",
+    )
+
+    assert report_import.created_at == datetime(2026, 12, 9, 12, 2, 21, tzinfo=UTC)
+    assert report_import.updated_at == datetime(2026, 12, 9, 12, 4, 10, tzinfo=UTC)
+
+
+def test_report_import_read_never_updated_has_no_updated_at():
+    report_import = ReportImportRead(
+        id="239f6e66-e1bc-48c0-96b9-d4f892dfb34d",
+        created_at=1796824953,
+        updated_at=0,
+        state="SCHEDULED",
+    )
+
+    assert report_import.updated_at is None
+
+
+def test_report_import_read_rejects_an_unknown_state():
+    with pytest.raises(ValidationError):
+        ReportImportRead(id="an-id", created_at=1796824953, state="EXPLODED")
+
+
+def test_report_import_read_accepts_already_converted_values():
+    """The `BeforeValidator`s leave a value that is already in its final form alone."""
+    report_import = ReportImportRead(
+        id="8072c416-a69a-4742-94f4-165d4f4f313f",
+        created_at=datetime(2026, 12, 9, 12, 2, 21, tzinfo=UTC),
+        updated_at=datetime(2026, 12, 9, 12, 4, 10, tzinfo=UTC),
+        state=ReportImportState.COMPLETED,
+    )
+
+    assert report_import.created_at == datetime(2026, 12, 9, 12, 2, 21, tzinfo=UTC)
+    assert report_import.updated_at == datetime(2026, 12, 9, 12, 4, 10, tzinfo=UTC)
+    assert report_import.state is ReportImportState.COMPLETED

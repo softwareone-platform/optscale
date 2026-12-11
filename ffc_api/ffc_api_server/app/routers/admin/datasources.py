@@ -5,14 +5,27 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import Select
 
 from ffc_api.ffc_api_server.app.db.models.ffc import Tag
-from ffc_api.ffc_api_server.app.db.models.optscale import DataSource
-from ffc_api.ffc_api_server.app.dependencies.db import DataSourceRepository, TagRepository
+from ffc_api.ffc_api_server.app.db.models.optscale import DataSource, ReportImport
+from ffc_api.ffc_api_server.app.dependencies.db import (
+    DataSourceRepository,
+    ReportImportRepository,
+    TagRepository,
+)
 from ffc_api.ffc_api_server.app.dependencies.path import DataSourceId, TagIdOrName
 from ffc_api.ffc_api_server.app.enums import TagResourceType
 from ffc_api.ffc_api_server.app.pagination import LimitOffsetPage, paginate
-from ffc_api.ffc_api_server.app.rql import DataSourceRules, RQLQuery, TagRules
+from ffc_api.ffc_api_server.app.rql import (
+    DataSourceRules,
+    ReportImportRules,
+    RQLQuery,
+    TagRules,
+)
 from ffc_api.ffc_api_server.app.schemas.core import convert_model_to_schema
-from ffc_api.ffc_api_server.app.schemas.datasources import DataSourceDetailRead, DataSourceRead
+from ffc_api.ffc_api_server.app.schemas.datasources import (
+    DataSourceDetailRead,
+    DataSourceRead,
+    ReportImportRead,
+)
 from ffc_api.ffc_api_server.app.schemas.tags import TagRead
 from ffc_api.ffc_api_server.app.services.datasources import (
     fetch_datasource_or_404,
@@ -30,7 +43,7 @@ logger = logging.getLogger(__name__)
 )
 async def get_datasources(
     datasource_repo: DataSourceRepository,
-    base_query: Select = Depends(RQLQuery(DataSourceRules())),
+    base_query: Annotated[Select, Depends(RQLQuery(DataSourceRules()))],
 ):
     return await paginate(
         datasource_repo,
@@ -56,13 +69,35 @@ async def get_datasource_by_id(
 
 
 @router.get(
+    "/{datasource_id}/imports",
+    response_model=LimitOffsetPage[ReportImportRead],
+)
+async def get_imports_by_datasource_id(
+    datasource: Annotated[DataSource, Depends(get_datasource_or_404)],
+    report_import_repo: ReportImportRepository,
+    base_query: Annotated[Select, Depends(RQLQuery(ReportImportRules()))],
+):
+    return await paginate(
+        report_import_repo,
+        ReportImportRead,
+        base_query=base_query,
+        where_clauses=[
+            ReportImport.cloud_account_id == datasource.id,
+            ReportImport.deleted_at == 0,
+        ],
+        # the most recent runs first, unless the caller asked for another ordering
+        order_by=[ReportImport.created_at.desc()],
+    )
+
+
+@router.get(
     "/{datasource_id}/tags",
     response_model=LimitOffsetPage[TagRead],
 )
 async def get_tags_by_datasource_id(
     datasource: Annotated[DataSource, Depends(get_datasource_or_404)],
     tag_repo: TagRepository,
-    base_query: Select = Depends(RQLQuery(TagRules())),
+    base_query: Annotated[Select, Depends(RQLQuery(TagRules()))],
 ):
     return await paginate(
         tag_repo,

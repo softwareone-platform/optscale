@@ -7,15 +7,18 @@ from tools.cloud_adapter.enums import CloudTypes
 
 from ffc_api.ffc_api_server.app.schemas.core import BaseSchema, IdSchema
 from ffc_api.ffc_api_server.app.schemas.tags import TagRef
+from ffc_api.ffc_api_server.app.utils import (
+    timestamp_to_datetime,
+    timestamp_to_datetime_or_none,
+)
 
 
-def _normalize_cloud_type(value):
-    if isinstance(value, str):
-        return value.lower()
-    return value
+def _normalize_cloud_account_value(value):
+    """OptScale stores enum names (`AWS_CNR`); this API exposes their values (`aws_cnr`)."""
+    return value.lower() if isinstance(value, str) else value
 
 
-DataSourceType = Annotated[CloudTypes, BeforeValidator(_normalize_cloud_type)]
+DataSourceType = Annotated[CloudTypes, BeforeValidator(_normalize_cloud_account_value)]
 
 ALLOWED_TYPES = [
     CloudTypes.AWS_CNR,
@@ -171,6 +174,23 @@ class DataSourceDetailRead(DataSourceWithExpenses):
     billing: BillingInfo
     metrics: MetricsInfo
     discovery: list[DiscoveryItem] = []
+
+
+class ReportImportState(StrEnum):
+    SCHEDULED = "scheduled"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class ReportImportRead(IdSchema, BaseSchema):
+    """A single billing report import run of a datasource."""
+
+    created_at: Annotated[datetime, BeforeValidator(timestamp_to_datetime)]
+    # `reportimport.updated_at` is 0 while the run has never been updated
+    updated_at: Annotated[datetime | None, BeforeValidator(timestamp_to_datetime_or_none)] = None
+    state: Annotated[ReportImportState, BeforeValidator(_normalize_cloud_account_value)]
+    state_reason: Annotated[str | None, Field(examples=["Bucket not found"])] = None
 
 
 class DataSourceAdd(BaseSchema):

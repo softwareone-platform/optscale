@@ -2,6 +2,7 @@ import contextlib
 import hashlib
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 import requests
 from fastapi import HTTPException, status
@@ -23,6 +24,20 @@ def utcnow() -> datetime:
 
 def utcnow_timestamp() -> int:
     return int(datetime.now(tz=UTC).timestamp())
+
+
+def timestamp_to_datetime(value: Any) -> Any:
+    """
+    OptScale and keeper store dates as Unix timestamps: returns the matching UTC
+    datetime. A value that is not a timestamp is returned untouched, so that this
+    can also be used as a pydantic `BeforeValidator`, which sees the raw input.
+    """
+    return datetime.fromtimestamp(value, tz=UTC) if isinstance(value, int) else value
+
+
+def timestamp_to_datetime_or_none(value: Any) -> Any:
+    """Like `timestamp_to_datetime`, but 0 means "never" rather than the Unix epoch."""
+    return timestamp_to_datetime(value) if value else None
 
 
 @contextlib.contextmanager

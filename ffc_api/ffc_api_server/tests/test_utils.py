@@ -10,6 +10,8 @@ from ffc_api.ffc_api_server.app.utils import (
     get_digest,
     proxy_optscale_errors,
     raise_from_http_error,
+    timestamp_to_datetime,
+    timestamp_to_datetime_or_none,
     utcnow_timestamp,
     wrap_exc_in_http_response,
 )
@@ -24,6 +26,26 @@ def test_get_digest():
 @time_machine.travel(FROZEN_NOW, tick=False)
 def test_utcnow_timestamp():
     assert utcnow_timestamp() == int(FROZEN_NOW.timestamp())
+
+
+def test_timestamp_to_datetime():
+    assert timestamp_to_datetime(1796817741) == datetime(2026, 12, 9, 12, 2, 21, tzinfo=UTC)
+    # 0 is a date, not "never": `timestamp_to_datetime_or_none` is the one that reads it that way
+    assert timestamp_to_datetime(0) == datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def test_timestamp_to_datetime_or_none():
+    assert timestamp_to_datetime_or_none(1796817741) == datetime(2026, 12, 9, 12, 2, 21, tzinfo=UTC)
+    assert timestamp_to_datetime_or_none(0) is None
+    assert timestamp_to_datetime_or_none(None) is None
+
+
+@pytest.mark.parametrize("converter", [timestamp_to_datetime, timestamp_to_datetime_or_none])
+def test_timestamp_converters_leave_a_datetime_alone(converter):
+    """Both are used as pydantic `BeforeValidator`s, which see the raw input."""
+    already_converted = datetime(2026, 12, 9, 12, 2, 21, tzinfo=UTC)
+
+    assert converter(already_converted) is already_converted
 
 
 def test_wrap_exc_in_http_response_converts_the_exception():

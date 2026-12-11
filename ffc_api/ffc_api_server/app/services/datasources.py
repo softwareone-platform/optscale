@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -27,7 +27,10 @@ from ffc_api.ffc_api_server.app.schemas.datasources import (
     ImportStatus,
     MetricsInfo,
 )
-from ffc_api.ffc_api_server.app.utils import proxy_optscale_errors
+from ffc_api.ffc_api_server.app.utils import (
+    proxy_optscale_errors,
+    timestamp_to_datetime_or_none,
+)
 
 AWS_EXPORT_TYPES = {
     1: AwsExportType.LEGACY_CUR_EXPORT,
@@ -82,12 +85,6 @@ async def get_datasource_detail(datasource: DataSource) -> DataSourceDetailRead:
     )
 
 
-def _to_datetime(timestamp: int | None) -> datetime | None:
-    if not timestamp:
-        return None
-    return datetime.fromtimestamp(timestamp, tz=UTC)
-
-
 def _import_status(at: int | None, attempt_at: int | None, error: str | None) -> ImportStatus:
     # same rules applied by the ngui datasource details view
     at, attempt_at = at or 0, attempt_at or 0
@@ -104,8 +101,8 @@ def _build_billing(cloud_account: dict[str, Any]) -> BillingInfo:
     error = cloud_account.get("last_import_attempt_error")
     status = _import_status(at, attempt_at, error)
     return BillingInfo(
-        last_report_processed_at=_to_datetime(at),
-        last_attempt_at=_to_datetime(attempt_at),
+        last_report_processed_at=timestamp_to_datetime_or_none(at),
+        last_attempt_at=timestamp_to_datetime_or_none(attempt_at),
         status=status,
         error=error if status == ImportStatus.FAILED else None,
     )
@@ -117,8 +114,8 @@ def _build_metrics(cloud_account: dict[str, Any]) -> MetricsInfo:
     error = cloud_account.get("last_getting_metric_attempt_error")
     status = _import_status(at, attempt_at, error)
     return MetricsInfo(
-        last_retrieval_at=_to_datetime(at),
-        last_attempt_at=_to_datetime(attempt_at),
+        last_retrieval_at=timestamp_to_datetime_or_none(at),
+        last_attempt_at=timestamp_to_datetime_or_none(attempt_at),
         status=status,
         error=error if status == ImportStatus.FAILED else None,
     )
@@ -136,8 +133,8 @@ def _build_discovery_item(info: dict[str, Any]) -> DiscoveryItem:
     return DiscoveryItem(
         resource_type=info.get("resource_type"),
         enabled=info.get("enabled"),
-        last_discovery_at=_to_datetime(last_discovery_at),
-        last_error_at=_to_datetime(last_error_at),
+        last_discovery_at=timestamp_to_datetime_or_none(last_discovery_at),
+        last_error_at=timestamp_to_datetime_or_none(last_error_at),
         status=status,
         error=info.get("last_error") if status == ImportStatus.FAILED else None,
     )
@@ -147,7 +144,7 @@ def _build_details(
     datasource: DataSource, cloud_account: dict[str, Any]
 ) -> DataSourceDetails | None:
     config = cloud_account.get("config") or {}
-    connected_at = _to_datetime(cloud_account.get("created_at"))
+    connected_at = timestamp_to_datetime_or_none(cloud_account.get("created_at"))
     match (datasource.type or "").lower():
         case CloudTypes.AZURE_CNR.value:
             return AzureSubscriptionDetails(

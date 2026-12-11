@@ -54,8 +54,6 @@ def setup_app():
         root_path="/ffc/v1",
         lifespan=lifespan,
     )
-    fastapi_pagination.add_pagination(ffc_app)
-
     for router in (organizations.router, datasources.router, tags.router, users.router):
         setup_custom_serialization(router)
 
@@ -91,6 +89,9 @@ def setup_app():
 
     ffc_app.include_router(admin_router)
     ffc_app.include_router(client_router)
+
+    # after the routers, so that `limit` / `offset` end up in the OpenAPI schema
+    fastapi_pagination.add_pagination(ffc_app)
 
     return ffc_app
 

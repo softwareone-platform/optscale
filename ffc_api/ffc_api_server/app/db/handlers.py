@@ -19,6 +19,7 @@ from ffc_api.ffc_api_server.app.db.models.optscale import (
     Invite,
     Organization,
     Pool,
+    ReportImport,
     Role,
     Type,
     User,
@@ -27,6 +28,8 @@ from ffc_api.ffc_api_server.app.db.models.optscale import Base as OptscaleBaseMo
 from ffc_api.ffc_api_server.app.utils import utcnow_timestamp
 
 M = TypeVar("M", bound=BaseModel | OptscaleBaseModel)
+
+READ_ONLY_ERROR = "Model is read-only"
 
 
 class DatabaseError(Exception):
@@ -300,13 +303,13 @@ class ReadWriteHandler(BaseHandler[M]):
 
 class ReadOnlyHandler(BaseHandler[M]):
     async def create(self, *args, **kwargs):
-        raise DatabaseError("Model is read-only")
+        raise DatabaseError(READ_ONLY_ERROR)
 
     async def update(self, *args, **kwargs):
-        raise DatabaseError("Model is read-only")
+        raise DatabaseError(READ_ONLY_ERROR)
 
     async def delete(self, *args, **kwargs):
-        raise DatabaseError("Model is read-only")
+        raise DatabaseError(READ_ONLY_ERROR)
 
 
 class DataSourceHandler(ReadOnlyHandler[DataSource]):
@@ -385,3 +388,7 @@ class PoolHandler(ReadOnlyHandler[Pool]):
 
 class InviteHandler(ReadOnlyHandler[Invite]):
     model_cls = Invite
+
+
+class ReportImportHandler(ReadOnlyHandler[ReportImport]):
+    model_cls = ReportImport
