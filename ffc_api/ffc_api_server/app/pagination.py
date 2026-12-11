@@ -42,6 +42,7 @@ async def paginate[M: Base | OptScaleBase, S: BaseSchema](
     base_query: Select | None = None,
     where_clauses: Sequence[ColumnExpressionArgument] | None = None,
     page_options: list[ORMOption] | None = None,
+    order_by: Sequence[ColumnExpressionArgument] | None = None,
     unique: bool = False,
 ) -> AbstractPage[S]:
     """
@@ -49,16 +50,21 @@ async def paginate[M: Base | OptScaleBase, S: BaseSchema](
     It applies optional filtering (extra_conditions) and query options (options).
     It then serializes the results into a schema (S) and returns
     a paginated response in the form of AbstractPage[S].
+
+    `order_by` overrides the default ordering of the model. Any `order_by(...)`
+    RQL expression carried by `base_query` still takes precedence over it, as the
+    ordering applied here is appended to the one already on the query.
     """
     params: LimitOffsetParams = resolve_params()
     total = await handler.count(base_query=base_query, where_clauses=where_clauses)
     items: Sequence[M] = []
     if params.limit > 0:
-        order_by = [
-            handler.model_cls.id
-            if not issubclass(handler.model_cls, TimestampMixin)
-            else handler.model_cls.updated_at.desc()  # type: ignore
-        ]
+        if order_by is None:
+            order_by = [
+                handler.model_cls.id
+                if not issubclass(handler.model_cls, TimestampMixin)
+                else handler.model_cls.updated_at.desc()  # type: ignore
+            ]
         items = await handler.query_db(
             base_query=base_query,
             limit=params.limit,

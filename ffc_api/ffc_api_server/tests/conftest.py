@@ -28,6 +28,7 @@ from ffc_api.ffc_api_server.app.db.models.optscale import (
     Invite,
     Organization,
     Pool,
+    ReportImport,
     Role,
     Token,
     Type,
@@ -306,6 +307,34 @@ def datasource_factory(faker: Faker, db_session: AsyncSession) -> ModelFactory[D
         return datasource
 
     return _datasource
+
+
+@pytest.fixture
+def report_import_factory(db_session: AsyncSession) -> ModelFactory[ReportImport]:
+    async def _report_import(
+        datasource: DataSource,
+        id: str | None = None,
+        state: str = "COMPLETED",
+        state_reason: str | None = None,
+        created_at: int = 1677722000,
+        updated_at: int = 0,
+        deleted_at: int = 0,
+    ) -> ReportImport:
+        report_import = ReportImport(
+            id=id or str(uuid.uuid4()),
+            cloud_account_id=datasource.id,
+            state=state,
+            state_reason=state_reason,
+            created_at=created_at,
+            updated_at=updated_at,
+            deleted_at=deleted_at,
+        )
+        db_session.add(report_import)
+        await db_session.commit()
+        await db_session.refresh(report_import)
+        return report_import
+
+    return _report_import
 
 
 @pytest.fixture
