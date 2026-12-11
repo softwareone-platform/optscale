@@ -1,7 +1,8 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from ffc_api.ffc_api_server.app.schemas.core import BaseSchema
+from ffc_api.ffc_api_server.app.utils import timestamp_to_datetime
 
 
 class EventRead(BaseSchema):
@@ -28,5 +29,5 @@ class EventRead(BaseSchema):
         data["id"] = str(document["_id"])
         for field_name in ("time", "acknowledged"):
             if data.get(field_name) is not None:
-                data[field_name] = datetime.fromtimestamp(data[field_name], tz=UTC)
+                data[field_name] = timestamp_to_datetime(data[field_name])
         return cls(**data)

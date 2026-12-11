@@ -38,3 +38,7 @@ InviteRepository = Annotated[
     handlers.InviteHandler,
     Depends(HandlerFactory(handlers.InviteHandler)),
 ]
+ReportImportRepository = Annotated[
+    handlers.ReportImportHandler,
+    Depends(HandlerFactory(handlers.ReportImportHandler)),
+]

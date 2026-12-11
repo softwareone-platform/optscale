@@ -4,7 +4,9 @@ from ffc_api.ffc_api_server.app.db.handlers import UserHandler
 from ffc_api.ffc_api_server.app.db.models.ffc import Tag
 from ffc_api.ffc_api_server.app.db.models.optscale import (
     AuthUser,
+    DataSource,
     Organization,
+    ReportImport,
     User,
 )
 from ffc_api.ffc_api_server.app.enums import RoleName, RoleType, TagResourceType
@@ -74,3 +76,45 @@ async def test_auth_user_last_login(
     fetched = result.scalar_one()
 
     assert fetched.last_login == newer
+
+
+async def test_report_import_datetime_hybrids_in_python(
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+    report_import_factory: ModelFactory[ReportImport],
+):
+    datasource = await datasource_factory(organization=organization)
+    updated = await report_import_factory(
+        datasource=datasource, created_at=1796817741, updated_at=1796817850
+    )
+    never_updated = await report_import_factory(datasource=datasource, created_at=1796824953)
+
+    assert updated.created_at_dt == datetime(2026, 12, 9, 12, 2, 21, tzinfo=UTC)
+    assert updated.updated_at_dt == datetime(2026, 12, 9, 12, 4, 10, tzinfo=UTC)
+    assert never_updated.created_at_dt == datetime(2026, 12, 9, 14, 2, 33, tzinfo=UTC)
+    assert never_updated.updated_at_dt is None
+
+
+async def test_report_import_datetime_hybrids_in_sql(
+    db_session: AsyncSession,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+    report_import_factory: ModelFactory[ReportImport],
+):
+    datasource = await datasource_factory(organization=organization)
+    updated = await report_import_factory(
+        datasource=datasource, created_at=1796817741, updated_at=1796817850
+    )
+    never_updated = await report_import_factory(datasource=datasource, created_at=1796824953)
+
+    result = await db_session.execute(
+        select(ReportImport.id).where(
+            ReportImport.created_at_dt < datetime(2026, 12, 9, 13, tzinfo=UTC)
+        )
+    )
+    assert set(result.scalars().all()) == {updated.id}
+
+    result = await db_session.execute(
+        select(ReportImport.id).where(ReportImport.updated_at_dt.is_(None))
+    )
+    assert set(result.scalars().all()) == {never_updated.id}
