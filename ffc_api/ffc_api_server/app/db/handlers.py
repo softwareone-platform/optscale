@@ -319,6 +319,7 @@ class DataSourceHandler(ReadOnlyHandler[DataSource]):
         super().__init__(session)
         self.default_options = [
             selectinload(DataSource.parent),
+            selectinload(DataSource.last_import_source),
         ]
 
 

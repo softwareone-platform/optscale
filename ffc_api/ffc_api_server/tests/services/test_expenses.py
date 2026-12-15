@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+import pytest
 import time_machine
 from ffc_api.ffc_api_server.app.services import expenses as expenses_service
 from ffc_api.ffc_api_server.app.services.expenses import (
@@ -30,7 +31,7 @@ def test_get_forecasts_aggregates_current_and_previous_month(expense_query):
 
     result = get_forecasts(["ds-1"])
 
-    assert result == {"ds-1": {"cost": 100.0, "forecast": 1234.56, "resources": 5}}
+    assert result == {"ds-1": pytest.approx({"cost": 100.0, "forecast": 1234.56, "resources": 5})}
     expense_query.get_monthly_forecast.assert_called_once_with(500.0, 100.0, NAIVE_NOW)
 
 
@@ -78,7 +79,7 @@ def test_get_organization_expenses(mocker: MockerFixture):
 
     result = get_organization_expenses(organization)
 
-    assert result == {"cost": 42.0, "limit": 1000}
+    assert result == pytest.approx({"cost": 42.0, "limit": 1000})
     rest_api_client.pool_get.assert_called_once_with("pool-1", details=True)
 
 

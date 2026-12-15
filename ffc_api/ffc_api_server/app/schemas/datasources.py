@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from pydantic import BeforeValidator, Field
 from tools.cloud_adapter.enums import CloudTypes
 
-from ffc_api.ffc_api_server.app.schemas.core import BaseSchema, IdSchema
+from ffc_api.ffc_api_server.app.schemas.core import BaseSchema, IdSchema, ModelSource
 from ffc_api.ffc_api_server.app.schemas.tags import TagRef
 from ffc_api.ffc_api_server.app.utils import (
     timestamp_to_datetime,
@@ -36,7 +36,19 @@ class DataSourceBase(IdSchema, BaseSchema):
 
 
 class DataSourceRead(DataSourceBase):
-    parent: DataSourceBase | None = None
+    parent: Annotated[
+        DataSourceBase | None,
+        ModelSource("resolved_parent"),
+        Field(
+            description=(
+                "The datasource this one sits under: the tenant for Azure and GCP "
+                "children, the root account whose last billing import included it for "
+                "linked AWS accounts. Unset when there is none, when a linked AWS "
+                "account has not been imported by any root yet, or when that root was "
+                "deleted."
+            )
+        ),
+    ] = None
     tags: list[TagRef] = []
     last_import_at: int
     last_import_attempt_at: int
@@ -93,9 +105,10 @@ class AzureTenantDetails(BaseSchema):
 class AwsDetails(BaseSchema):
     """
     `assumed_role_name` is returned only for assumed role authentication,
-    `access_key_id` only for access key authentication and the export fields
-    only for root (non-linked) accounts: fields that don't apply are left unset
-    and, like any null field, omitted from the response.
+    `access_key_id` only for access key authentication, the export fields only
+    for root (non-linked) accounts and `root_account_id` only for linked ones:
+    fields that don't apply are left unset and, like any null field, omitted
+    from the response.
     """
 
     connected_at: datetime | None
@@ -104,6 +117,17 @@ class AwsDetails(BaseSchema):
     authentication_type: AwsAuthenticationType
     assumed_role_name: Annotated[str | None, Field(examples=["FinOpsReadOnly"])] = None
     access_key_id: Annotated[str | None, Field(examples=["AKIAIOSFODNN7EXAMPLE"])] = None
+    root_account_id: Annotated[
+        str | None,
+        Field(
+            description=(
+                "AWS account ID of the root account whose last billing import included "
+                "this linked account. It is kept even when that root is no longer a "
+                "datasource, so it is returned also when `parent` is unset."
+            ),
+            examples=["203589795269"],
+        ),
+    ] = None
     export_type: AwsExportType | None = None
     use_edp_discount: bool | None = None
     export_name: Annotated[str | None, Field(examples=["optscale-export"])] = None

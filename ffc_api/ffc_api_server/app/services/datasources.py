@@ -209,7 +209,9 @@ def _build_aws_details(
     else:
         # for assumed role accounts rest_api injects the service access key: never expose it
         details["access_key_id"] = config.get("access_key_id")
-    if not linked:
+    if linked:
+        details["root_account_id"] = datasource.last_import_source_account_id
+    else:
         details.update(
             export_type=AWS_EXPORT_TYPES.get(config.get("cur_version")),
             use_edp_discount=config.get("use_edp_discount"),
