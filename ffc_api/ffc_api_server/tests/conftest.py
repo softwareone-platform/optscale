@@ -285,6 +285,9 @@ def datasource_factory(faker: Faker, db_session: AsyncSession) -> ModelFactory[D
         last_import_at: int = 0,
         last_import_attempt_at: int = 0,
         last_import_attempt_error: str | None = None,
+        last_import_source: DataSource | None = None,
+        last_import_source_id: str | None = None,
+        last_import_source_account_id: str | None = None,
     ) -> DataSource:
         datasource = DataSource(
             id=id or str(uuid.uuid4()),
@@ -300,6 +303,14 @@ def datasource_factory(faker: Faker, db_session: AsyncSession) -> ModelFactory[D
             last_import_at=last_import_at,
             last_import_attempt_at=last_import_attempt_at,
             last_import_attempt_error=last_import_attempt_error,
+            last_import_source_id=(
+                last_import_source.id if last_import_source else last_import_source_id
+            ),
+            last_import_source_account_id=(
+                last_import_source.account_id
+                if last_import_source and last_import_source_account_id is None
+                else last_import_source_account_id
+            ),
         )
         db_session.add(datasource)
         await db_session.commit()

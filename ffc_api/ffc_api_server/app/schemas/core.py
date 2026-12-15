@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import types
 import uuid
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
+from pydantic.fields import FieldInfo
 
 from ffc_api.ffc_api_server.app.db.models.ffc import Base
 from ffc_api.ffc_api_server.app.db.models.optscale import Base as OptScaleBase
@@ -139,6 +141,27 @@ def convert_schema_to_model[M: Base | OptScaleBase, S: BaseModel](
     return model_cls(**dbmodel_fields)
 
 
+@dataclasses.dataclass(frozen=True)
+class ModelSource:
+    """
+    Annotation to read a schema field from a differently named model attribute.
+
+    Use it when the value a schema exposes is computed by the model instead of
+    being one of its columns, e.g.
+    `parent: Annotated[DataSourceBase | None, ModelSource("resolved_parent")]`.
+    """
+
+    attribute: str
+
+
+def model_attribute_for(field_name: str, field_info: FieldInfo) -> str:
+    """The model attribute a schema field is read from, see `ModelSource`."""
+    for annotation in field_info.metadata:
+        if isinstance(annotation, ModelSource):
+            return annotation.attribute
+    return field_name
+
+
 def extract_fields_from_model[M: Base | OptScaleBase, S: BaseModel](
     schema_cls: type[S], db_model: M, excluded_fields: list[str]
 ) -> dict[str, Any]:
@@ -147,15 +170,19 @@ def extract_fields_from_model[M: Base | OptScaleBase, S: BaseModel](
     retrieves the corresponding values from the database model (`db_model`), and returns
     a dictionary with the extracted field values.
     Any fields listed in `excluded_fields` or not present in `db_model`are ignored.
+    Fields annotated with `ModelSource` are read from the attribute it names.
     This function ensures that only fields present in the Pydantic model are included
     in the returned dictionary.
 
     """
-    return {
-        field_name: getattr(db_model, field_name)
-        for field_name in schema_cls.model_fields.keys()
-        if field_name not in excluded_fields and hasattr(db_model, field_name)
-    }
+    extracted: dict[str, Any] = {}
+    for field_name, field_info in schema_cls.model_fields.items():
+        if field_name in excluded_fields:
+            continue
+        attribute = model_attribute_for(field_name, field_info)
+        if hasattr(db_model, attribute):
+            extracted[field_name] = getattr(db_model, attribute)
+    return extracted
 
 
 class BaseSchema(BaseModel):

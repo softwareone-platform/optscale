@@ -6,6 +6,8 @@ from ffc_api.ffc_api_server.app.db.models.optscale import DataSource, Organizati
 from ffc_api.ffc_api_server.app.enums import TagResourceType
 from ffc_api.ffc_api_server.tests.types import ModelFactory
 from httpx import AsyncClient
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 async def test_get_datasources(
@@ -162,6 +164,196 @@ async def test_get_deleted_tag_by_datasource_id(
     response = await admin_client.get(f"/admin/datasources/{datasource.id}/tags/owner")
 
     assert response.status_code == 404
+
+
+ROOT_ACCOUNT_ID = "203589795269"
+LINKED_ACCOUNT_ID = "116522376142"
+
+
+async def test_get_datasources_aws_linked_returns_root_as_parent(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+):
+    root = await datasource_factory(
+        organization=organization, name="AWS root", type="aws_cnr", account_id=ROOT_ACCOUNT_ID
+    )
+    linked = await datasource_factory(
+        organization=organization,
+        name="rdcmprod",
+        type="aws_cnr",
+        account_id=LINKED_ACCOUNT_ID,
+        last_import_source=root,
+    )
+
+    response = await admin_client.get("/admin/datasources")
+
+    assert response.status_code == 200
+    item = next(i for i in response.json()["items"] if i["id"] == linked.id)
+    assert item["parent"] == {
+        "id": root.id,
+        "name": "AWS root",
+        "type": "aws_cnr",
+        "account_id": ROOT_ACCOUNT_ID,
+    }
+
+
+async def test_get_datasources_aws_linked_never_imported_has_no_parent(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+):
+    linked = await datasource_factory(
+        organization=organization, name="rdcmprod", type="aws_cnr", account_id=LINKED_ACCOUNT_ID
+    )
+
+    response = await admin_client.get("/admin/datasources")
+
+    assert response.status_code == 200
+    item = next(i for i in response.json()["items"] if i["id"] == linked.id)
+    assert "parent" not in item
+
+
+async def test_get_datasources_aws_linked_with_deleted_root_has_no_parent(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+):
+    root = await datasource_factory(
+        organization=organization,
+        name="AWS root",
+        type="aws_cnr",
+        account_id=ROOT_ACCOUNT_ID,
+        deleted_at=1700000000,
+    )
+    linked = await datasource_factory(
+        organization=organization,
+        name="rdcmprod",
+        type="aws_cnr",
+        account_id=LINKED_ACCOUNT_ID,
+        last_import_source=root,
+    )
+
+    response = await admin_client.get("/admin/datasources")
+
+    assert response.status_code == 200
+    item = next(i for i in response.json()["items"] if i["id"] == linked.id)
+    assert "parent" not in item
+
+
+async def test_get_datasources_aws_linked_with_root_of_other_organization_has_no_parent(
+    admin_client: AsyncClient,
+    organization: Organization,
+    organization_factory: ModelFactory[Organization],
+    datasource_factory: ModelFactory[DataSource],
+):
+    other_organization = await organization_factory(name="Other org")
+    root = await datasource_factory(
+        organization=other_organization,
+        name="AWS root",
+        type="aws_cnr",
+        account_id=ROOT_ACCOUNT_ID,
+    )
+    linked = await datasource_factory(
+        organization=organization,
+        name="rdcmprod",
+        type="aws_cnr",
+        account_id=LINKED_ACCOUNT_ID,
+        last_import_source=root,
+    )
+
+    response = await admin_client.get("/admin/datasources")
+
+    assert response.status_code == 200
+    item = next(i for i in response.json()["items"] if i["id"] == linked.id)
+    assert "parent" not in item
+
+
+async def test_get_datasources_aws_root_has_no_parent(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+):
+    root = await datasource_factory(
+        organization=organization, name="AWS root", type="aws_cnr", account_id=ROOT_ACCOUNT_ID
+    )
+
+    response = await admin_client.get("/admin/datasources")
+
+    assert response.status_code == 200
+    item = next(i for i in response.json()["items"] if i["id"] == root.id)
+    assert "parent" not in item
+
+
+async def test_get_datasources_last_import_source_is_ignored_for_non_aws(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+):
+    """Only `aws_cnr` resolves its parent from the last import source."""
+    root = await datasource_factory(
+        organization=organization, name="AWS root", type="aws_cnr", account_id=ROOT_ACCOUNT_ID
+    )
+    subscription = await datasource_factory(
+        organization=organization, name="Subscription", type="azure_cnr", last_import_source=root
+    )
+
+    response = await admin_client.get("/admin/datasources")
+
+    assert response.status_code == 200
+    item = next(i for i in response.json()["items"] if i["id"] == subscription.id)
+    assert "parent" not in item
+
+
+async def test_get_datasources_resolves_roots_with_a_constant_number_of_queries(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+    db_engine: AsyncEngine,
+):
+    async def count_selects() -> int:
+        statements: list[str] = []
+
+        def record(_conn, _cursor, statement, *_args):
+            if statement.lstrip().upper().startswith("SELECT"):
+                statements.append(statement)
+
+        event.listen(db_engine.sync_engine, "before_cursor_execute", record)
+        try:
+            response = await admin_client.get("/admin/datasources")
+        finally:
+            event.remove(db_engine.sync_engine, "before_cursor_execute", record)
+        assert response.status_code == 200
+        return len(statements)
+
+    root = await datasource_factory(
+        organization=organization, name="AWS root", type="aws_cnr", account_id=ROOT_ACCOUNT_ID
+    )
+    for index in range(2):
+        await datasource_factory(
+            organization=organization, name=f"linked-{index}", last_import_source=root
+        )
+    with_two_linked = await count_selects()
+
+    for index in range(2, 8):
+        await datasource_factory(
+            organization=organization, name=f"linked-{index}", last_import_source=root
+        )
+    with_eight_linked = await count_selects()
+
+    assert with_eight_linked == with_two_linked
+
+
+async def test_openapi_documents_how_the_parent_is_resolved(api_client: AsyncClient):
+    schemas = (await api_client.get("/openapi.json")).json()["components"]["schemas"]
+
+    parent = schemas["DataSourceRead"]["properties"]["parent"]["description"]
+    assert "tenant for Azure and GCP children" in parent
+    assert "root account whose last billing import included it" in parent
+
+    root_account_id = schemas["AwsDetails"]["properties"]["root_account_id"]
+    assert root_account_id["examples"] == ["203589795269"]
+    assert "kept even when that root is no longer a datasource" in root_account_id["description"]
 
 
 async def test_get_imports_by_datasource_id(

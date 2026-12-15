@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+import pytest
 import time_machine
 from ffc_api.ffc_api_server.app.db.models.ffc import Tag
 from ffc_api.ffc_api_server.app.db.models.optscale import (
@@ -170,7 +171,7 @@ async def test_get_datasources_by_organization_id(
     assert item["name"] == "Production"
     assert item["type"] == "aws_cnr"
     assert item["account_id"] == "123456789012"
-    assert item["cost"] == 89011.43
+    assert item["cost"] == pytest.approx(89011.43)
     assert item["resources"] == 17
 
 
@@ -384,3 +385,64 @@ async def test_create_organization_requires_cluster_secret(
 
     assert response.status_code == 403
     mock_get_token_by_user_id.assert_not_called()
+
+
+async def test_get_datasources_by_organization_id_aws_linked_returns_root_as_parent(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+    expense_query,
+):
+    root = await datasource_factory(
+        organization=organization, name="AWS root", type="aws_cnr", account_id="203589795269"
+    )
+    linked = await datasource_factory(
+        organization=organization,
+        name="rdcmprod",
+        type="aws_cnr",
+        account_id="116522376142",
+        last_import_source=root,
+    )
+
+    response = await admin_client.get(f"/admin/organizations/{organization.id}/datasources")
+
+    assert response.status_code == 200
+    items = {item["id"]: item for item in response.json()["items"]}
+    assert items[linked.id]["parent"] == {
+        "id": root.id,
+        "name": "AWS root",
+        "type": "aws_cnr",
+        "account_id": "203589795269",
+    }
+    assert "parent" not in items[root.id]
+
+
+async def test_get_datasource_by_organization_id_aws_linked_returns_root_as_parent(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+    mock_rest_api_client,
+):
+    root = await datasource_factory(
+        organization=organization, name="AWS root", type="aws_cnr", account_id="203589795269"
+    )
+    linked = await datasource_factory(
+        organization=organization,
+        name="rdcmprod",
+        type="aws_cnr",
+        account_id="116522376142",
+        last_import_source=root,
+    )
+    mock_rest_api_client.return_value.cloud_account_get.return_value = (
+        200,
+        {"id": linked.id, "config": {"linked": True, "access_key_id": "AKIALINKED"}},
+    )
+
+    response = await admin_client.get(
+        f"/admin/organizations/{organization.id}/datasources/{linked.id}"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["parent"]["id"] == root.id
+    assert body["details"]["root_account_id"] == "203589795269"

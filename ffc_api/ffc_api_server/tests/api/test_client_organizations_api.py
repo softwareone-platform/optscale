@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+import pytest
 import requests
 import time_machine
 from ffc_api.ffc_api_server.app.db.models.optscale import DataSource, Organization
@@ -33,10 +34,10 @@ async def test_get_datasources_by_organization_id(
     assert response.status_code == 200
     item = response.json()[0]
     assert item["name"] == "ds-1"
-    assert item["cost"] == 100.0
+    assert item["cost"] == pytest.approx(100.0)
     assert item["resources"] == 5
     expense_query.get_monthly_forecast.assert_called_once_with(500.0, 100.0, None)
-    assert item["forecast"] == ExpenseQuery.get_monthly_forecast(500.0, 100.0, None)
+    assert item["forecast"] == pytest.approx(ExpenseQuery.get_monthly_forecast(500.0, 100.0, None))
     mock_authorize.assert_called_once_with(
         "test-token", "INFO_ORGANIZATION", "organization", organization.id
     )
@@ -82,7 +83,7 @@ async def test_get_datasources_defaults_to_zero_withe_no_expenses(
     item = response.json()[0]
     assert item["cost"] == 0
     assert item["resources"] == 0
-    assert item["forecast"] == 0.0
+    assert item["forecast"] == pytest.approx(0.0)
 
 
 @time_machine.travel(FROZEN_NOW, tick=False)

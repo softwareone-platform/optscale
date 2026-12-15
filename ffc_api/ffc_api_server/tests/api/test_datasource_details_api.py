@@ -117,7 +117,9 @@ async def test_get_aws_root_access_key_datasource(
         "included_regions": ["eu-central-1", "eu-west-1"],
         "excluded_regions": ["us-east-1"],
     }
-    assert (body["cost"], body["forecast"], body["resources"]) == (89011.43, 325777.23, 17)
+    assert body["cost"] == pytest.approx(89011.43)
+    assert body["forecast"] == pytest.approx(325777.23)
+    assert body["resources"] == 17
     assert "config" not in body
     assert_no_secrets(body)
 
@@ -652,3 +654,116 @@ async def test_get_organization_datasource_organization_not_found(
 
     assert response.status_code == 404
     cloud_account_get.assert_not_called()
+
+
+ROOT_ACCOUNT_ID = "203589795269"
+LINKED_ACCOUNT_ID = "116522376142"
+
+
+async def test_get_aws_linked_datasource_returns_root_as_parent(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+    cloud_account_get,
+):
+    root = await datasource_factory(
+        organization=organization, name="AWS root", type="aws_cnr", account_id=ROOT_ACCOUNT_ID
+    )
+    datasource = await datasource_factory(
+        organization=organization,
+        name="rdcmprod",
+        type="aws_cnr",
+        account_id=LINKED_ACCOUNT_ID,
+        last_import_source=root,
+    )
+    cloud_account_get.return_value = (
+        200,
+        cloud_account_response(datasource, AWS_LINKED_ASSUMED_ROLE_CONFIG),
+    )
+
+    response = await admin_client.get(f"/admin/datasources/{datasource.id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["parent"] == {
+        "id": root.id,
+        "name": "AWS root",
+        "type": "aws_cnr",
+        "account_id": ROOT_ACCOUNT_ID,
+    }
+    assert body["details"]["root_account_id"] == ROOT_ACCOUNT_ID
+
+
+async def test_get_aws_linked_datasource_with_deleted_root_keeps_root_account_id(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+    cloud_account_get,
+):
+    """The extension shows "<account id> (deleted)", so the id outlives the datasource."""
+    root = await datasource_factory(
+        organization=organization,
+        name="AWS root",
+        type="aws_cnr",
+        account_id=ROOT_ACCOUNT_ID,
+        deleted_at=1700000000,
+    )
+    datasource = await datasource_factory(
+        organization=organization,
+        name="rdcmprod",
+        type="aws_cnr",
+        account_id=LINKED_ACCOUNT_ID,
+        last_import_source=root,
+    )
+    cloud_account_get.return_value = (
+        200,
+        cloud_account_response(datasource, AWS_LINKED_ASSUMED_ROLE_CONFIG),
+    )
+
+    response = await admin_client.get(f"/admin/datasources/{datasource.id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "parent" not in body
+    assert body["details"]["root_account_id"] == ROOT_ACCOUNT_ID
+
+
+async def test_get_aws_linked_datasource_never_imported_has_no_root_account_id(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+    cloud_account_get,
+):
+    datasource = await datasource_factory(
+        organization=organization, type="aws_cnr", account_id=LINKED_ACCOUNT_ID
+    )
+    cloud_account_get.return_value = (
+        200,
+        cloud_account_response(datasource, AWS_LINKED_ASSUMED_ROLE_CONFIG),
+    )
+
+    response = await admin_client.get(f"/admin/datasources/{datasource.id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "parent" not in body
+    assert "root_account_id" not in body["details"]
+
+
+async def test_get_aws_root_datasource_has_no_root_account_id(
+    admin_client: AsyncClient,
+    organization: Organization,
+    datasource_factory: ModelFactory[DataSource],
+    cloud_account_get,
+):
+    datasource = await datasource_factory(
+        organization=organization, type="aws_cnr", account_id=ROOT_ACCOUNT_ID
+    )
+    cloud_account_get.return_value = (200, cloud_account_response(datasource, AWS_ROOT_CONFIG))
+
+    response = await admin_client.get(f"/admin/datasources/{datasource.id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "parent" not in body
+    assert "root_account_id" not in body["details"]

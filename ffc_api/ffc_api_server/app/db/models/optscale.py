@@ -29,7 +29,9 @@ from sqlalchemy.orm import (
     foreign,
     mapped_column,
     relationship,
+    remote,
 )
+from tools.cloud_adapter.enums import CloudTypes
 
 from ffc_api.ffc_api_server.app.conf import get_settings
 from ffc_api.ffc_api_server.app.db.models.ffc import Tag
@@ -200,6 +202,38 @@ class DataSource(Base):
     parent: Mapped[Optional["DataSource"]] = relationship(
         remote_side="DataSource.id",
     )
+    # written by the diworker AWS importer on every linked account found in a
+    # root's CUR, so it is a plain column and not a foreign key: it records the
+    # last import that saw this account, not a hierarchy that owns it.
+    last_import_source_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    last_import_source_account_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    last_import_source: Mapped[Optional["DataSource"]] = relationship(
+        primaryjoin=lambda: foreign(DataSource.last_import_source_id) == remote(DataSource.id),
+        viewonly=True,
+    )
+
+    @property
+    def resolved_parent(self) -> Optional["DataSource"]:
+        """
+        The datasource above this one in the datasource tree.
+
+        Azure and GCP tenants declare their children with `parent_id` when
+        OptScale creates them, so for those the parent is simply the tenant.
+        AWS has no such mechanism: the link between a linked account and its
+        root is only observed afterwards, when a root's CUR import finds the
+        account in the report, and is recorded in `last_import_source_id`.
+
+        A root that was soft deleted or that belongs to another organization is
+        not something the caller can resolve, so it is reported as no parent.
+        """
+        if self.parent is not None:
+            return self.parent
+        if (self.type or "").lower() != CloudTypes.AWS_CNR.value:
+            return None
+        root = self.last_import_source
+        if root is None or root.deleted_at != 0 or root.organization_id != self.organization_id:
+            return None
+        return root
 
     tags = relationship(
         Tag,
