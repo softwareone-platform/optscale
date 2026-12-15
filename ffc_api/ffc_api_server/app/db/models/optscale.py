@@ -213,6 +213,47 @@ class DataSource(Base):
     )
 
 
+class ReportImport(Base, IDMixin):
+    """A single billing report import run of a datasource."""
+
+    __tablename__ = "reportimport"
+    __table_args__ = {"schema": DB_SCHEMA}
+
+    cloud_account_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey(f"{DB_SCHEMA}.cloudaccount.id"),
+    )
+    # stored as the name of the `ImportStates` enum: SCHEDULED, IN_PROGRESS, COMPLETED, FAILED
+    state: Mapped[str] = mapped_column(String)
+    state_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer)
+    # 0 until the run leaves the state it was created in
+    updated_at: Mapped[int] = mapped_column(Integer)
+    deleted_at: Mapped[int] = mapped_column(Integer)
+
+    @hybrid_property
+    def created_at_dt(self) -> datetime:
+        return datetime.fromtimestamp(self.created_at, tz=UTC)
+
+    @created_at_dt.inplace.expression
+    @classmethod
+    def _created_at_dt_expr(cls):
+        return func.from_unixtime(cls.created_at, type_=DateTime)
+
+    @hybrid_property
+    def updated_at_dt(self) -> datetime | None:
+        if not self.updated_at:
+            return None
+        return datetime.fromtimestamp(self.updated_at, tz=UTC)
+
+    @updated_at_dt.inplace.expression
+    @classmethod
+    def _updated_at_dt_expr(cls):
+        # `nullif` keeps the SQL form in sync with the Python one: a run that was
+        # never updated has no date rather than one at the Unix epoch.
+        return func.from_unixtime(func.nullif(cls.updated_at, 0), type_=DateTime)
+
+
 class Token(Base):
     __tablename__ = "token"
     __table_args__ = {"schema": AUTH_DB_SCHEMA}
