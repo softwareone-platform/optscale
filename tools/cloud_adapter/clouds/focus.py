@@ -21,7 +21,7 @@ from botocore.parsers import ResponseParserError
 
 from tools.cloud_adapter.clouds.base import S3CloudMixin, new_core_session
 from tools.cloud_adapter.exceptions import (
-    CloudConnectionError, InvalidParameterException)
+    CloudConnectionError, InvalidParameterException, provider_error)
 from tools.cloud_adapter.utils import CloudParameter
 
 LOG = logging.getLogger(__name__)
@@ -438,12 +438,17 @@ def _uses_default(rule):
 
 
 class RowParseError(ValueError):
-    def __init__(self, field, column, value, reason):
+    """The message is stored and returned by the API: it names the field
+    and the column, never the value read from the file nor the parser
+    error (MPT-29715); `detail` has them, for the logs"""
+    def __init__(self, field, column, value, reason, error=None):
         self.field = field
         self.column = column
         self.value = value
-        super().__init__('%s: %s value %r in column %s' % (
-            field, reason, _short(value), column))
+        self.detail = 'value %r%s' % (
+            _short(value), ': %s' % error if error is not None else '')
+        super().__init__('%s: %s value in column %s' % (
+            field, reason, column))
 
 
 def _short(value, limit=64):
@@ -753,7 +758,7 @@ class RowNormalizer:
             return parse_datetime(value)
         except (ValueError, OverflowError, OSError) as exc:
             raise RowParseError(field, column, value,
-                                'cannot parse date (%s)' % exc)
+                                'cannot parse date', error=exc) from exc
 
     def _tags(self, row):
         if self._tags_mode == 'prefixed_columns':
@@ -778,7 +783,7 @@ class RowNormalizer:
                 cost_value, self._decimal_separator)
         except (ValueError, ArithmeticError) as exc:
             raise RowParseError('cost', cost_column, cost_value,
-                                'cannot parse number (%s)' % exc)
+                                'cannot parse number', error=exc) from exc
         start_date = self._date('start_date', row)
         end_date = self._date('end_date', row)
         if end_date < start_date:
@@ -930,7 +935,7 @@ class Focus(S3CloudMixin):
         if isinstance(exc, ResponseParserError):
             return INCOMPATIBLE_RESPONSE_ERROR
         if not self.s3_endpoint:
-            return str(exc)
+            return provider_error('Could not connect to S3', exc)
         LOG.warning('Connection to s3_endpoint %s failed: %s',
                     self.s3_endpoint, exc)
         return ENDPOINT_CONNECTION_ERROR
@@ -961,7 +966,7 @@ class Focus(S3CloudMixin):
                 return client
             except ClientError as exc:
                 errors.append((style, exc.response.get('Error', {}).get(
-                    'Code', ''), str(exc)))
+                    'Code', ''), provider_error('request failed', exc)))
             except CONNECTION_ERRORS as exc:
                 errors.append((style, '', self._connection_error_text(exc)))
         codes = {code for _, code, _ in errors}
@@ -1038,7 +1043,9 @@ class Focus(S3CloudMixin):
                 raise InvalidParameterException(
                     'Reading objects in bucket %s is denied (GetObject)' %
                     self.bucket_name) from exc
-            raise CloudConnectionError(str(exc)) from exc
+            raise CloudConnectionError(provider_error(
+                'Unable to read objects in bucket %s' % self.bucket_name,
+                exc)) from exc
         return []
 
     def configure_report(self):

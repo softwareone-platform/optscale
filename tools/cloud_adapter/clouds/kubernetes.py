@@ -12,7 +12,8 @@ from urllib.parse import quote
 
 from tools.cloud_adapter.exceptions import (
     InvalidParameterException,
-    CloudConnectionError
+    CloudConnectionError,
+    provider_error
 )
 from tools.cloud_adapter.clouds.base import CloudBase
 from tools.cloud_adapter.model import PodResource
@@ -73,15 +74,15 @@ class Kubernetes(CloudBase):
             )
             response.raise_for_status()
         except requests.exceptions.HTTPError as exc:
-            raise InvalidParameterException(
-                'Received an HTTP error while contacting '
-                'Prometheus: {}'.format(str(exc)))
+            raise InvalidParameterException(provider_error(
+                'Received an HTTP error while contacting Prometheus',
+                exc)) from exc
         except requests.exceptions.ConnectionError as exc:
-            raise CloudConnectionError(
-                'Could not connect to Prometheus: {}'.format(str(exc)))
+            raise CloudConnectionError(provider_error(
+                'Could not connect to Prometheus', exc)) from exc
         except requests.exceptions.RequestException as exc:
-            raise CloudConnectionError(
-                'Error contacting Prometheus: {}'.format(str(exc)))
+            raise CloudConnectionError(provider_error(
+                'Error contacting Prometheus', exc)) from exc
         return response.json() if return_json else response.text
 
     def _get_pods_info_metrics(self, now):

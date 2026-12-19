@@ -22,7 +22,8 @@ from tools.cloud_adapter.exceptions import (
     ReportFilesNotFoundException, CloudConnectionError,
     ReportConfigurationException, BucketNotFoundException,
     BucketNameValidationError, BucketPrefixValidationError,
-    S3ConnectionError, InvalidResourceStateException, ResourceNotFound)
+    S3ConnectionError, InvalidResourceStateException, ResourceNotFound,
+    provider_error)
 from tools.cloud_adapter.model import (
     BucketResource,
     VolumeResource,
@@ -422,12 +423,12 @@ class Nebius(S3CloudMixin):
             if err_code and err_code in ['AccessDenied',
                                          'AccessDeniedException',
                                          '403', 'Forbidden']:
-                raise ReportConfigurationException(
-                    'Not enough permissions to {}: {}'.format(
-                        action, str(exc)))
+                raise ReportConfigurationException(provider_error(
+                    'Not enough permissions to {}'.format(action),
+                    exc)) from exc
             else:
-                raise ReportConfigurationException(
-                    'Unable to {}: {}'.format(action, str(exc)))
+                raise ReportConfigurationException(provider_error(
+                    'Unable to {}'.format(action), exc)) from exc
 
     def send_list_paged_request(self, operation, request, data_field):
         results = []
@@ -777,11 +778,11 @@ class Nebius(S3CloudMixin):
         try:
             clouds = getattr(self.cloud_service.List(request), 'clouds')
         except grpc.RpcError as exc:
-            raise CloudConnectionError(
-                'Cloud connection error: %s' % exc.details())
+            raise CloudConnectionError(provider_error(
+                'Cloud connection error', exc)) from exc
         except RuntimeError as exc:
-            raise CloudConnectionError(
-                'Cloud connection error: %s' % str(exc))
+            raise CloudConnectionError(provider_error(
+                'Cloud connection error', exc)) from exc
         if clouds:
             account_id = clouds[0].id
         else:
@@ -798,7 +799,8 @@ class Nebius(S3CloudMixin):
         try:
             self.s3.get_bucket_location(Bucket=bucket_name)
         except EndpointConnectionError as exc:
-            raise S3ConnectionError(str(exc))
+            raise S3ConnectionError(provider_error(
+                'Could not connect to the S3 endpoint', exc)) from exc
         except self.s3.exceptions.NoSuchBucket:
             raise BucketNotFoundException(
                 'Bucket {} not found'.format(bucket_name))
@@ -830,7 +832,7 @@ class Nebius(S3CloudMixin):
             raise ReportConfigurationException(
                 'Bucket {} not found'.format(bucket_name))
         except CloudConnectionError as ex:
-            raise S3ConnectionError(str(ex))
+            raise S3ConnectionError(str(ex)) from ex
 
         self.check_prefix_report_name(prefix)
         try:
@@ -994,9 +996,12 @@ class Nebius(S3CloudMixin):
             self.instance_service.Start(request)
         except grpc.RpcError as exc:
             if exc.code() == grpc.StatusCode.FAILED_PRECONDITION:
-                raise InvalidResourceStateException(exc.details())
+                raise InvalidResourceStateException(provider_error(
+                    'Instance cannot be started in its current state',
+                    exc)) from exc
             elif exc.code() == grpc.StatusCode.NOT_FOUND:
-                raise ResourceNotFound(exc.details())
+                raise ResourceNotFound(provider_error(
+                    'Instance not found', exc)) from exc
             else:
                 raise
 
@@ -1006,8 +1011,11 @@ class Nebius(S3CloudMixin):
             self.instance_service.Stop(request)
         except grpc.RpcError as exc:
             if exc.code() == grpc.StatusCode.FAILED_PRECONDITION:
-                raise InvalidResourceStateException(exc.details())
+                raise InvalidResourceStateException(provider_error(
+                    'Instance cannot be stopped in its current state',
+                    exc)) from exc
             elif exc.code() == grpc.StatusCode.NOT_FOUND:
-                raise ResourceNotFound(exc.details())
+                raise ResourceNotFound(provider_error(
+                    'Instance not found', exc)) from exc
             else:
                 raise

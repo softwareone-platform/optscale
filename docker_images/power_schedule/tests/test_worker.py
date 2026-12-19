@@ -6,6 +6,8 @@ from freezegun import freeze_time
 from mongomock import MongoClient
 from unittest.mock import MagicMock, PropertyMock, patch
 from optscale_client.config_client.client import Client as ConfigClient
+from tools.cloud_adapter.exceptions import (
+    UNEXPECTED_ERROR_MESSAGE, AuthorizationException)
 from docker_images.power_schedule.worker import (
     PowerScheduleWorker, PowerScheduleReasons)
 
@@ -412,6 +414,48 @@ class TestPSWorker(unittest.TestCase):
             self.worker.rest_cl.power_schedule_update.call_args[0][1])
         self.worker.publish_activities_task.assert_not_called()
 
+    def _run_failing_action(self, exc):
+        patch('docker_images.power_schedule.'
+              'worker.PowerScheduleWorker._cloud_action',
+              side_effect=exc).start()
+        self.mongo_cl.restapi.resources.insert_one({
+            '_id': str(uuid.uuid4()),
+            'cloud_resource_id': 'cloud_resource_id',
+            'power_schedule': self.ps_id,
+            'resource_type': 'Instance',
+            'active': True,
+        })
+        ps = self.valid_ps.copy()
+        ps_tz = pytz.timezone(ps['timezone'])
+        now = datetime.now(ps_tz).replace(
+            hour=3, minute=0, second=0, microsecond=0)
+        ps['triggers'] = [
+            {'time': '04:00', 'action': 'power_on'},
+            {'time': '02:00', 'action': 'power_off'},
+        ]
+        self.worker.rest_cl.power_schedule_get = MagicMock(
+            return_value=(200, ps))
+        with freeze_time(now):
+            self.worker.process_task(
+                body={'power_schedule_id': self.ps_id},
+                message=self.message)
+        return self.worker.rest_cl.power_schedule_update.call_args[0][1][
+            'last_run_error']
+
+    def test_library_error_not_stored(self):
+        # MPT-29715: the text of a library error can carry a remote
+        # response, it is never stored
+        error = self._run_failing_action(
+            Exception('{"key": "/secret/cluster"}'))
+        self.assertEqual(error, UNEXPECTED_ERROR_MESSAGE)
+        self.assertEqual(self.worker.result['reason'],
+                         UNEXPECTED_ERROR_MESSAGE)
+
+    def test_adapter_error_stored(self):
+        error = self._run_failing_action(
+            AuthorizationException('Unable to authenticate to Azure'))
+        self.assertEqual(error, 'Unable to authenticate to Azure')
+
     def test_cloud_error(self):
         def raise_exc(*args):
             raise Exception('error')
@@ -444,7 +488,7 @@ class TestPSWorker(unittest.TestCase):
 
         result = self.default_result.copy()
         result['error'] = 1
-        result['reason'] = 'error'
+        result['reason'] = UNEXPECTED_ERROR_MESSAGE
         self.assertEqual(result, self.worker.result)
         self.worker.rest_cl.power_schedule_update.assert_called_once()
         self.assertIn(

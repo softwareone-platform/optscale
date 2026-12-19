@@ -1,9 +1,11 @@
 from functools import cached_property
-from tools.cloud_adapter.clouds.gcp import Gcp, DEFAULT_KWARGS
+from tools.cloud_adapter.clouds.gcp import (
+    Gcp, DEFAULT_KWARGS, GCP_CONNECTION_ERROR)
 from tools.cloud_adapter.enums import CloudTypes
 from tools.cloud_adapter.utils import CloudParameter
 from tools.cloud_adapter.exceptions import (
-    InvalidParameterException, CloudConnectionError)
+    InvalidParameterException, CloudConnectionError, provider_error,
+    public_error_text)
 from google.cloud import bigquery
 from google.api_core import exceptions as api_exceptions
 
@@ -73,9 +75,13 @@ class GcpTenant(Gcp):
             self._test_bigquery_connection()
         except api_exceptions.Forbidden as ex:
             # remove new-lines, otherwise tornado will fail to write response
-            raise InvalidParameterException(str(ex).replace("\n", " "))
+            raise InvalidParameterException(provider_error(
+                "Permission denied by GCP", ex)) from ex
         except Exception as ex:
-            raise CloudConnectionError(str(ex))
+            # auth errors carry the token endpoint response (MPT-29710):
+            # only our own errors keep their message (MPT-29715)
+            raise CloudConnectionError(
+                public_error_text(ex, message=GCP_CONNECTION_ERROR)) from ex
         return {"account_id": self.credentials['client_id'], "warnings": []}
 
     def _list_projects(self):

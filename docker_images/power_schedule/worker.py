@@ -19,7 +19,7 @@ from optscale_client.config_client.client import Client as ConfigClient
 from optscale_client.rest_api_client.client_v2 import Client as RestClient
 from tools.cloud_adapter.cloud import Cloud
 from tools.cloud_adapter.exceptions import (
-    ResourceNotFound, InvalidResourceStateException)
+    ResourceNotFound, InvalidResourceStateException, public_error_text)
 
 from docker_images.power_schedule.utils import is_schedule_outdated
 
@@ -304,7 +304,9 @@ class PowerScheduleWorker(ConsumerMixin):
                     'Invalid task received: {}'.format(body))
             self.process_schedule(power_schedule_id)
         except Exception as exc:
-            error = str(exc)
+            # returned by the API: never the text of a library error, it
+            # can carry a remote response (MPT-29715)
+            error = public_error_text(exc, (PowerScheduleException,))
             self.result['reason'] = error
             LOG.error('Task failed: %s', error)
         LOG.info('Power schedule %s results:\n%s',

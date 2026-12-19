@@ -419,9 +419,11 @@ class Aws(S3CloudMixin):
             result = self._retry(self.sts.get_caller_identity)
         except (ClientError, InvalidRegionError,
                 EndpointConnectionError) as ex:
-            raise InvalidParameterException(str(ex))
+            raise InvalidParameterException(provider_error(
+                'Unable to validate AWS credentials', ex)) from ex
         except (ReadTimeoutError, ConnectTimeoutError) as ex:
-            raise CloudConnectionError(str(ex))
+            raise CloudConnectionError(provider_error(
+                'Timeout connecting to AWS', ex)) from ex
         return {'account_id': result['Account'],
                 'warnings': []}
 
@@ -1420,12 +1422,12 @@ class Aws(S3CloudMixin):
             if err_code and err_code in ['AccessDenied',
                                          'AccessDeniedException',
                                          '403', 'Forbidden']:
-                raise ReportConfigurationException(
-                    'Not enough permissions to {}: {}'.format(
-                        action, str(exc)))
+                raise ReportConfigurationException(provider_error(
+                    'Not enough permissions to {}'.format(action),
+                    exc)) from exc
             else:
-                raise ReportConfigurationException(
-                    'Unable to {}: {}'.format(action, str(exc)))
+                raise ReportConfigurationException(provider_error(
+                    'Unable to {}'.format(action), exc)) from exc
 
     def create_bucket_for_report(self, bucket_name):
         def create_bucket_for_report_inner(func):
@@ -2139,7 +2141,9 @@ class Aws(S3CloudMixin):
             error_message = str(ex)
             if ('InvalidParameter' in error_message
                     or 'InvalidInput' in error_message):
-                raise InvalidParameterException(error_message)
+                raise InvalidParameterException(provider_error(
+                    'Invalid reserved instances offerings request',
+                    ex)) from ex
             raise
 
     def set_currency(self, currency):
@@ -2151,9 +2155,12 @@ class Aws(S3CloudMixin):
             return ec2.start_instances(InstanceIds=instance_ids)
         except ClientError as exc:
             if 'InvalidInstanceID' in exc.response['Error']['Code']:
-                raise ResourceNotFound(str(exc))
+                raise ResourceNotFound(provider_error(
+                    'Instance not found', exc)) from exc
             elif 'IncorrectInstanceState' in str(exc):
-                raise InvalidResourceStateException(str(exc))
+                raise InvalidResourceStateException(provider_error(
+                    'Instance cannot be started in its current state',
+                    exc)) from exc
             else:
                 raise
 
@@ -2163,8 +2170,11 @@ class Aws(S3CloudMixin):
             return ec2.stop_instances(InstanceIds=instance_ids)
         except ClientError as exc:
             if 'InvalidInstanceID' in str(exc):
-                raise ResourceNotFound(str(exc))
+                raise ResourceNotFound(provider_error(
+                    'Instance not found', exc)) from exc
             elif 'IncorrectInstanceState' in str(exc):
-                raise InvalidResourceStateException(str(exc))
+                raise InvalidResourceStateException(provider_error(
+                    'Instance cannot be stopped in its current state',
+                    exc)) from exc
             else:
                 raise
