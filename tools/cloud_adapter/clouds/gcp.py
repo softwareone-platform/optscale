@@ -161,6 +161,46 @@ COMPUTE_SERVICE_ID = "6F81-5844-456A"
 
 LOG = logging.getLogger(__name__)
 
+# google-auth sends the token request to the token_uri of the service account
+# info and puts the response body into RefreshError: a user-supplied token_uri
+# makes the server request any URL and return the response (SSRF, MPT-29710)
+SERVICE_ACCOUNT_TYPE = "service_account"
+ALLOWED_TOKEN_URIS = {
+    "https://oauth2.googleapis.com/token",
+    "https://accounts.google.com/o/oauth2/token",
+}
+DEFAULT_UNIVERSE_DOMAIN = "googleapis.com"
+AUTH_ERROR_MESSAGE = (
+    "Failed to authenticate with the provided service account credentials"
+)
+
+
+def validate_service_account_info(credentials):
+    if not isinstance(credentials, dict):
+        raise tools.cloud_adapter.exceptions.InvalidParameterException(
+            "credentials should be a service account key")
+    if credentials.get("type") != SERVICE_ACCOUNT_TYPE:
+        raise tools.cloud_adapter.exceptions.InvalidParameterException(
+            "credentials type should be '%s'" % SERVICE_ACCOUNT_TYPE)
+    token_uri = credentials.get("token_uri")
+    # JSON lists and objects are not hashable: check the type first
+    if not isinstance(token_uri, str) or token_uri not in ALLOWED_TOKEN_URIS:
+        raise tools.cloud_adapter.exceptions.InvalidParameterException(
+            "credentials token_uri is not a Google token endpoint")
+    universe_domain = credentials.get("universe_domain")
+    if universe_domain not in (None, DEFAULT_UNIVERSE_DOMAIN):
+        raise tools.cloud_adapter.exceptions.InvalidParameterException(
+            "credentials universe_domain is not supported")
+
+
+def safe_error_text(exc):
+    """Error text to return to the API caller: auth errors carry the raw
+    token endpoint response, so they are logged and not returned"""
+    if isinstance(exc, auth_exceptions.GoogleAuthError):
+        LOG.warning("GCP authentication failed: %s", exc)
+        return AUTH_ERROR_MESSAGE
+    return str(exc)
+
 
 class InstanceType:
     # E2 shared-core custom machine types have fractional vCPUs,
@@ -993,7 +1033,7 @@ class Gcp(CloudBase):
                 list(query_job.result())[0]
             except Exception as e:
                 raise tools.cloud_adapter.exceptions.CloudSettingNotSupported(
-                    f'Invalid pricing data table: {str(e)}'
+                    f'Invalid pricing data table: {safe_error_text(e)}'
                 )
 
     def _validate_standard_partition_time(self):
@@ -1045,10 +1085,13 @@ class Gcp(CloudBase):
             list(self.regions)
         except Exception as ex:
             raise tools.cloud_adapter.exceptions.CloudConnectionError(
-                "Failed to connect to the cloud with provided credentials - %s" % ex
+                "Failed to connect to the cloud with provided credentials - %s"
+                % safe_error_text(ex)
             )
 
     def validate_credentials(self, org_id=None):
+        # before any client is created: a client would contact token_uri
+        validate_service_account_info(self.credentials)
         try:
             self._validate_project_id()
             self._validate_billing_config()
@@ -1061,7 +1104,8 @@ class Gcp(CloudBase):
                 str(ex).replace("\n", " ")
             )
         except Exception as ex:
-            raise tools.cloud_adapter.exceptions.CloudConnectionError(str(ex))
+            raise tools.cloud_adapter.exceptions.CloudConnectionError(
+                safe_error_text(ex))
         return {"account_id": self.project_id, "warnings": []}
 
     def get_usage(self, start_date, end_date):
