@@ -1,5 +1,6 @@
 from functools import cached_property
-from tools.cloud_adapter.clouds.gcp import Gcp, DEFAULT_KWARGS
+from tools.cloud_adapter.clouds.gcp import (
+    Gcp, DEFAULT_KWARGS, safe_error_text, validate_service_account_info)
 from tools.cloud_adapter.enums import CloudTypes
 from tools.cloud_adapter.utils import CloudParameter
 from tools.cloud_adapter.exceptions import (
@@ -66,6 +67,8 @@ class GcpTenant(Gcp):
             )
 
     def validate_credentials(self, org_id=None):
+        # before any client is created: a client would contact token_uri
+        validate_service_account_info(self.credentials)
         try:
             self._validate_billing_config()
             self._validate_billing_type()
@@ -75,7 +78,7 @@ class GcpTenant(Gcp):
             # remove new-lines, otherwise tornado will fail to write response
             raise InvalidParameterException(str(ex).replace("\n", " "))
         except Exception as ex:
-            raise CloudConnectionError(str(ex))
+            raise CloudConnectionError(safe_error_text(ex))
         return {"account_id": self.credentials['client_id'], "warnings": []}
 
     def _list_projects(self):

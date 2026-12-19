@@ -123,7 +123,7 @@ class TestCloudAccountApi(TestApiBase):
                     "project_id": "hystax",
                     "private_key_id": "redacted",
                     "private_key": "redacted",
-
+                    "token_uri": "https://oauth2.googleapis.com/token",
                 },
                 'billing_data': {
                     'dataset_name': 'billing_data',
@@ -2714,6 +2714,7 @@ class TestCloudAccountApi(TestApiBase):
                     "type": "service_account",
                     "private_key_id": "redacted",
                     "private_key": "redacted",
+                    "token_uri": "https://oauth2.googleapis.com/token",
                 },
                 'billing_data': {
                     'dataset_name': 'billing_data',
@@ -2766,6 +2767,7 @@ class TestCloudAccountApi(TestApiBase):
                     "type": "service_account",
                     "private_key_id": "redacted",
                     "private_key": "redacted",
+                    "token_uri": "https://oauth2.googleapis.com/token",
                     'client_id': client_id
                 })
                 ca_obj = self.get_cloud_account_object(child_ca_id)

@@ -110,6 +110,11 @@ class BaseUrl:
     AZURE_CN = 'https://management.chinacloudapi.cn'
 
 
+# base_url is the ARM endpoint the clients call with the bearer token: only
+# the known clouds are accepted, otherwise it is an SSRF vector (MPT-29710)
+ALLOWED_BASE_URLS = {BaseUrl.AZURE_GLOBAL, BaseUrl.AZURE_CN}
+
+
 class AuthorityUrl:
     AZURE_GLOBAL = 'https://login.microsoftonline.com'
     AZURE_CN = 'https://login.chinacloudapi.cn'
@@ -943,7 +948,15 @@ class Azure(CloudBase):
             raise InvalidParameterException(
                 'Error from Azure Partner Center: {}'.format(str(exc)))
 
+    def _validate_base_url(self):
+        base_url = self.config.get('base_url')
+        if base_url and base_url.rstrip('/') not in ALLOWED_BASE_URLS:
+            raise InvalidParameterException(
+                'base_url should be one of: %s' % ', '.join(
+                    sorted(ALLOWED_BASE_URLS)))
+
     def validate_credentials(self, org_id=None):
+        self._validate_base_url()
         try:
             result = call_with_time_limit(
                 self._validate_credentials, args=(org_id,), kwargs={},
