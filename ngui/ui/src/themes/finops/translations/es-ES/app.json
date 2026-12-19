@@ -1982,7 +1982,7 @@
   "reset": "Restablecer",
   "resetFilters": "Restablecer filtros",
   "resetPassword": "Restablecer contraseña",
-  "resetPasswordConfirmationMessage": "Si tenemos una cuenta asociada a la dirección de correo electrónico que ha proporcionado, le hemos enviado un enlace para restablecer su contraseña. El enlace será válido durante <strong>1 hora</strong> y caducará tras el primer uso.",
+  "resetPasswordConfirmationMessage": "Si tenemos una cuenta asociada a la dirección de correo electrónico que ha proporcionado, le hemos enviado un enlace para restablecer su contraseña. El enlace será válido durante <strong>15 minutos</strong> y caducará tras el primer uso.",
   "resetPasswordInstructions": "Introduzca la dirección de correo electrónico que utilizó al crear su cuenta de OptScale. Le enviaremos por correo electrónico las instrucciones para restablecer su contraseña.",
   "resolveBy": "Resuelto por",
   "resource": "Recurso",

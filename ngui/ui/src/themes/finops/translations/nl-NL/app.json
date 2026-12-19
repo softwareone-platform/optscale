@@ -1991,7 +1991,7 @@
   "reset": "Opnieuw instellen",
   "resetFilters": "Filters opnieuw instellen",
   "resetPassword": "Wachtwoord opnieuw instellen",
-  "resetPasswordConfirmationMessage": "Als we een account hebben dat is gekoppeld aan het opgegeven e-mailadres, hebben we u een link gestuurd om uw wachtwoord opnieuw in te stellen. De link is <strong>1 uur</strong> geldig en verloopt na het eerste gebruik.",
+  "resetPasswordConfirmationMessage": "Als we een account hebben dat is gekoppeld aan het opgegeven e-mailadres, hebben we u een link gestuurd om uw wachtwoord opnieuw in te stellen. De link is <strong>15 minuten</strong> geldig en verloopt na het eerste gebruik.",
   "resetPasswordInstructions": "Voer het e-mailadres in dat u hebt gebruikt bij het aanmaken van uw FinOps for Cloud-account. We e-mailen u instructies om uw wachtwoord opnieuw in te stellen.",
   "resolveBy": "Opgelost door",
   "resource": "Resource",

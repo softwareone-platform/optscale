@@ -20,6 +20,8 @@ from optscale_client.rest_api_client.client_v2 import Client as RestApiClient
 import tools.optscale_time as opttime
 
 LOG = logging.getLogger(__name__)
+# wrong guesses allowed for a verification code before it is invalidated
+MAX_VERIFICATION_CODE_ATTEMPTS = 5
 
 
 class BaseController(object):
@@ -308,19 +310,49 @@ class BaseController(object):
         return res
 
     def use_verification_code(self, email, code):
+        """
+        Uses (deletes) the active verification code of the email if it
+        matches. Every check counts as an attempt, reserved with an atomic
+        UPDATE before the code is compared, so concurrent requests cannot
+        exceed MAX_VERIFICATION_CODE_ATTEMPTS; the code is invalidated when
+        the limit is reached. The attempts are committed here, as the caller
+        rejects the request on failure (MPT-29712).
+        Returns the number of codes used (0 if the check failed).
+        """
         if not email or not code:
-            return
+            return 0
         now = opttime.utcnow()
-        return self.session.query(VerificationCode).filter(
-            and_(
-                VerificationCode.email == email,
-                VerificationCode.deleted.is_(False),
-                VerificationCode.code == get_digest(str(code)),
-                VerificationCode.valid_until > now
-            )
+        now_ts = int(now.timestamp())
+        active = and_(
+            VerificationCode.email == email,
+            VerificationCode.deleted.is_(False),
+            VerificationCode.valid_until > now
+        )
+        reserved = self.session.query(VerificationCode).filter(
+            active,
+            VerificationCode.attempts < MAX_VERIFICATION_CODE_ATTEMPTS
         ).update({
-            VerificationCode.deleted_at: int(now.timestamp())
-        })
+            VerificationCode.attempts: VerificationCode.attempts + 1
+        }, synchronize_session=False)
+        used = 0
+        if reserved:
+            used = self.session.query(VerificationCode).filter(
+                active,
+                VerificationCode.code == get_digest(str(code))
+            ).update({VerificationCode.deleted_at: now_ts},
+                     synchronize_session=False)
+        if not used:
+            exhausted = self.session.query(VerificationCode).filter(
+                active,
+                VerificationCode.attempts >= MAX_VERIFICATION_CODE_ATTEMPTS
+            ).update({VerificationCode.deleted_at: now_ts},
+                     synchronize_session=False)
+            if exhausted:
+                LOG.warning('Verification code for %s invalidated after %s '
+                            'failed attempts', email,
+                            MAX_VERIFICATION_CODE_ATTEMPTS)
+        self.session.commit()
+        return used
 
     def create(self, **kwargs):
         model_type = self._get_model_type()

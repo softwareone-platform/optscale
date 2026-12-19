@@ -31,7 +31,7 @@ class TestVerificationCodeApi(TestAuthBase):
             self.assertEqual(code, 201)
             self.assertEqual(response['code'],
                              get_digest(str(verification_code)))
-            self.assertEqual(response['valid_until'], '2024-02-02T11:00:00')
+            self.assertEqual(response['valid_until'], '2024-02-02T10:15:00')
 
     def test_invalid_parameters(self):
         code, response = self.client.verification_code_create(

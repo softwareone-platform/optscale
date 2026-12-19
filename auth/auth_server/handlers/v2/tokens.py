@@ -1,4 +1,6 @@
+import asyncio
 import json
+import random
 
 from tools.optscale_exceptions.common_exc import WrongArgumentsException
 from tools.optscale_exceptions.http_exc import OptHTTPError
@@ -8,6 +10,10 @@ from auth.auth_server.controllers.user import UserAsyncController
 from auth.auth_server.handlers.v1 import tokens as tokens_v1
 from auth.auth_server.handlers.v1.base import BaseSecretHandler
 from auth.auth_server.utils import run_task, ModelEncoder
+
+# seconds to wait before rejecting a verification code: slows down
+# guessing and hides timing differences between rejections (MPT-29712)
+REJECT_DELAY_SEC = (1, 3)
 
 
 class TokenAsyncCollectionHandler(tokens_v1.TokenAsyncCollectionHandler,
@@ -84,7 +90,12 @@ class TokenAsyncCollectionHandler(tokens_v1.TokenAsyncCollectionHandler,
                 await self._validate_params(**self._request_body())
             except WrongArgumentsException as ex:
                 raise OptHTTPError.from_opt_exception(400, ex)
-            token = await run_task(self.controller.create, **data)
+            try:
+                token = await run_task(self.controller.create, **data)
+            except OptHTTPError:
+                if data.get('verification_code'):
+                    await asyncio.sleep(random.uniform(*REJECT_DELAY_SEC))
+                raise
         user_ctl = UserAsyncController(self.session(), self._config)
         user, _ = await run_task(user_ctl.get, token['user_id'])
         token['user_email'] = user.email

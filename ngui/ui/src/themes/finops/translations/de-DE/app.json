@@ -1982,7 +1982,7 @@
   "reset": "Zurücksetzen",
   "resetFilters": "Filter zurücksetzen",
   "resetPassword": "Passwort zurücksetzen",
-  "resetPasswordConfirmationMessage": "Wenn wir ein Konto haben, das mit der von Ihnen angegebenen E-Mail-Adresse verknüpft ist, haben wir Ihnen einen Link zum Zurücksetzen Ihres Passworts gesendet. Der Link ist <strong>1 Stunde</strong> lang gültig und läuft nach der ersten Verwendung ab.",
+  "resetPasswordConfirmationMessage": "Wenn wir ein Konto haben, das mit der von Ihnen angegebenen E-Mail-Adresse verknüpft ist, haben wir Ihnen einen Link zum Zurücksetzen Ihres Passworts gesendet. Der Link ist <strong>15 Minuten</strong> lang gültig und läuft nach der ersten Verwendung ab.",
   "resetPasswordInstructions": "Geben Sie die E-Mail-Adresse ein, die Sie bei der Erstellung Ihres OptScale-Kontos verwendet haben. Wir senden Ihnen per E-Mail Anweisungen zum Zurücksetzen Ihres Passworts.",
   "resolveBy": "Gelöst von",
   "resource": "Ressource",

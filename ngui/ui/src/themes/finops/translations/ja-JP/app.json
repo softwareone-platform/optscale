@@ -1991,7 +1991,7 @@
   "reset": "リセット",
   "resetFilters": "フィルターをリセット",
   "resetPassword": "パスワードをリセット",
-  "resetPasswordConfirmationMessage": "ご入力いただいたメールアドレスに関連付けられたアカウントが存在する場合、パスワードリセット用のリンクをお送りしました。このリンクは<strong>1時間</strong>有効で、初回使用後に期限切れになります。",
+  "resetPasswordConfirmationMessage": "ご入力いただいたメールアドレスに関連付けられたアカウントが存在する場合、パスワードリセット用のリンクをお送りしました。このリンクは<strong>15分間</strong>有効で、初回使用後に期限切れになります。",
   "resetPasswordInstructions": "FinOps for Cloudアカウント作成時に使用したメールアドレスを入力してください。パスワードリセットの手順をメールでお送りします。",
   "resolveBy": "解決者",
   "resource": "リソース",

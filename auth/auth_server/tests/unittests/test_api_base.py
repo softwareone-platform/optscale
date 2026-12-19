@@ -48,6 +48,9 @@ class TestAuthBase(tornado.testing.AsyncHTTPTestCase):
               return_value=secret).start()
         patch('optscale_client.config_client.client.Client.zoho_params',
               return_value={}).start()
+        # no delay before rejecting verification codes, tested on its own
+        patch('auth.auth_server.handlers.v2.tokens.REJECT_DELAY_SEC',
+              (0, 0)).start()
         patch('auth.auth_server.controllers.user.'
               'UserController._is_marketing_excluded', return_value=True
               ).start()

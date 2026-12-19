@@ -1982,7 +1982,7 @@
   "reset": "Resetuj",
   "resetFilters": "Resetuj filtry",
   "resetPassword": "Zresetuj hasło",
-  "resetPasswordConfirmationMessage": "Jeśli mamy konto powiązane z podanym przez Ciebie adresem e-mail, wysłaliśmy Ci link do zresetowania hasła. Link będzie ważny przez <strong>1 godzinę</strong> i wygaśnie po pierwszym użyciu.",
+  "resetPasswordConfirmationMessage": "Jeśli mamy konto powiązane z podanym przez Ciebie adresem e-mail, wysłaliśmy Ci link do zresetowania hasła. Link będzie ważny przez <strong>15 minut</strong> i wygaśnie po pierwszym użyciu.",
   "resetPasswordInstructions": "Wprowadź adres e-mail użyty podczas tworzenia konta FinOps for Cloud. Wyślemy Ci e-mailem instrukcje dotyczące resetowania hasła.",
   "resolveBy": "Rozwiązane przez",
   "resource": "Zasób",
