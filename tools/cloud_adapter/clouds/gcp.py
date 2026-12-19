@@ -22,7 +22,8 @@ import tools.cloud_adapter.exceptions
 import tools.cloud_adapter.model
 from tools.cloud_adapter.clouds.base import CloudBase
 from tools.cloud_adapter.exceptions import (
-    RegionNotFoundException, ResourceNotFound, ForbiddenException
+    RegionNotFoundException, ResourceNotFound, ForbiddenException,
+    provider_error, public_error_text
 )
 from tools.cloud_adapter.utils import CloudParameter, gbs_to_bytes
 
@@ -160,6 +161,7 @@ VIEW_PARTITION_TIME = 'partition_time'
 COMPUTE_SERVICE_ID = "6F81-5844-456A"
 
 LOG = logging.getLogger(__name__)
+GCP_CONNECTION_ERROR = "Unable to connect to GCP with the provided credentials"
 
 
 class InstanceType:
@@ -993,8 +995,8 @@ class Gcp(CloudBase):
                 list(query_job.result())[0]
             except Exception as e:
                 raise tools.cloud_adapter.exceptions.CloudSettingNotSupported(
-                    f'Invalid pricing data table: {str(e)}'
-                )
+                    provider_error('Invalid pricing data table', e)
+                ) from e
 
     def _validate_standard_partition_time(self):
         query = f"""
@@ -1045,8 +1047,10 @@ class Gcp(CloudBase):
             list(self.regions)
         except Exception as ex:
             raise tools.cloud_adapter.exceptions.CloudConnectionError(
-                "Failed to connect to the cloud with provided credentials - %s" % ex
-            )
+                provider_error(
+                    "Failed to connect to the cloud with provided credentials",
+                    ex)
+            ) from ex
 
     def validate_credentials(self, org_id=None):
         try:
@@ -1058,10 +1062,14 @@ class Gcp(CloudBase):
         except api_exceptions.Forbidden as ex:
             # remove new-lines, otherwise tornado will fail to write response
             raise tools.cloud_adapter.exceptions.InvalidParameterException(
-                str(ex).replace("\n", " ")
-            )
+                provider_error("Permission denied by GCP", ex)
+            ) from ex
         except Exception as ex:
-            raise tools.cloud_adapter.exceptions.CloudConnectionError(str(ex))
+            # auth errors carry the token endpoint response (MPT-29710):
+            # only our own errors keep their message (MPT-29715)
+            raise tools.cloud_adapter.exceptions.CloudConnectionError(
+                public_error_text(ex, message=GCP_CONNECTION_ERROR)
+            ) from ex
         return {"account_id": self.project_id, "warnings": []}
 
     def get_usage(self, start_date, end_date):
@@ -1463,7 +1471,8 @@ class Gcp(CloudBase):
             query_job = self.bigquery_client.query(query, **DEFAULT_KWARGS)
             result = query_job.result()
         except Forbidden as ex:
-            raise ForbiddenException(str(ex))
+            raise ForbiddenException(provider_error(
+                'Permission denied by GCP', ex)) from ex
         return result
 
     @staticmethod
@@ -2199,7 +2208,8 @@ class Gcp(CloudBase):
                 **DEFAULT_KWARGS,
             )
         except api_exceptions.NotFound as exc:
-            raise ResourceNotFound(str(exc))
+            raise ResourceNotFound(provider_error(
+                'Instance not found', exc)) from exc
 
     def stop_instance(self, instance_name, zone):
         try:
@@ -2210,5 +2220,6 @@ class Gcp(CloudBase):
                 **DEFAULT_KWARGS,
             )
         except api_exceptions.NotFound as exc:
-            raise ResourceNotFound(str(exc))
+            raise ResourceNotFound(provider_error(
+                'Instance not found', exc)) from exc
 

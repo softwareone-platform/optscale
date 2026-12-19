@@ -56,6 +56,8 @@ from tools.cloud_adapter.model import (
     LoadBalancerResource,
 )
 from tools.cloud_adapter.exceptions import (
+    provider_error,
+    is_error_code,
     ResourceNotFound,
     AuthorizationException,
     InvalidParameterException,
@@ -76,6 +78,18 @@ logging.getLogger('azure.core.pipeline.policies.http_logging_policy').setLevel(
 logging.getLogger('azure.identity').setLevel(logging.WARNING)
 
 LOG = logging.getLogger(__name__)
+AADSTS_CODE_RE = re.compile(r'\bAADSTS\d{1,9}\b')
+
+
+def azure_auth_error(message, exc):
+    """Public message for an Entra ID authentication error: the response
+    is logged; only the AADSTS codes, needed by users to fix their
+    credentials, are returned (MPT-29715)"""
+    text = provider_error(message, exc)
+    codes = sorted(set(AADSTS_CODE_RE.findall(str(exc))))
+    return '%s (%s)' % (text, ', '.join(codes)) if codes else text
+
+
 CLOUD_VALIDATION_TIMEOUT = 90
 CLOUD_LINK_PATTERN = '%s%s/overview'
 DAYS_IN_MONTH = 30
@@ -497,7 +511,9 @@ class Azure(CloudBase):
             )
             cred.get_token(ARM_SCOPE)
         except Exception as ex:
-            raise AuthorizationException(str(ex))
+            raise AuthorizationException(
+                azure_auth_error('Unable to authenticate to Azure', ex)
+            ) from ex
 
         self._msal_credential = cred
         return self._msal_credential
@@ -637,9 +653,10 @@ class Azure(CloudBase):
             self._blob = BlobServiceClient.from_connection_string(
                 self.config.get('sa_connection_string'))
         except ValueError as exc:
-            raise CloudConnectionError(
+            raise CloudConnectionError(provider_error(
                 f"Could not connect to cloud by subscription "
-                f"{self._subscription_id}: {str(exc)}")
+                f"{self._subscription_id}: invalid storage account "
+                f"connection string", exc)) from exc
         return self._blob
 
     def download_report_file(self, blob_path, file_obj):
@@ -737,7 +754,9 @@ class Azure(CloudBase):
         except AuthorizationException:
             raise
         except Exception as ex:
-            raise AuthorizationException(str(exc))
+            raise AuthorizationException(
+                azure_auth_error('Unable to authenticate to Azure', ex)
+            ) from ex
 
     def _get_client_secret_credentials(self):
         """
@@ -792,7 +811,8 @@ class Azure(CloudBase):
         try:
             self.subscription.subscriptions.get(subscription_id)
         except ResourceNotFoundError as ex:
-            raise ResourceNotFound(ex.error.message)
+            raise ResourceNotFound(provider_error(
+                'Subscription %s not found' % subscription_id, ex)) from ex
 
     def _get_cpu_ram(self, flavor):
         caps = flavor.capabilities
@@ -937,11 +957,18 @@ class Azure(CloudBase):
             LOG.info('Connecting CSP customer with subscription: %s',
                      subscription_info)
         except AzurePartnerConnectionException as exc:
-            raise CloudConnectionError(
-                'Azure Partner Center connection error: {}'.format(str(exc)))
+            raise CloudConnectionError(provider_error(
+                'Azure Partner Center connection error', exc)) from exc
         except AzurePartnerHttpException as exc:
-            raise InvalidParameterException(
-                'Error from Azure Partner Center: {}'.format(str(exc)))
+            # each code is checked: a remote string is not a list of codes
+            error_codes = exc.error_codes
+            codes = [str(c) for c in error_codes
+                     if is_error_code(str(c))] if isinstance(
+                error_codes, (list, tuple)) else []
+            raise InvalidParameterException(provider_error(
+                'Error from Azure Partner Center', exc) + (
+                ' (codes: %s)' % ', '.join(codes[:5]) if codes
+                else '')) from exc
 
     def validate_credentials(self, org_id=None):
         try:
@@ -1813,20 +1840,29 @@ class Azure(CloudBase):
             responses = self._batch_request(request_specs)['responses']
             for j, response in enumerate(responses):
                 instance_id = instance_ids[i + j]
+                # the response is logged, never put in the error (MPT-29715)
                 if 'error' in response['content']:
                     error = response['content']['error']
                     code = error.get('code', '')
                     if code == 'ServerTimeout':
-                        raise MetricsServerTimeoutException(error)
+                        LOG.warning('Azure metrics timeout: %s', error)
+                        raise MetricsServerTimeoutException(
+                            'Azure metrics request timed out')
                     elif (code == 'ResourceNotFound'
                           or code == 'ResourceGroupNotFound'):
                         continue
                     else:
-                        raise MetricsNotFoundException(error)
+                        LOG.warning('Azure metrics error: %s', error)
+                        raise MetricsNotFoundException(
+                            'Azure metrics not found (%s)' % code
+                            if is_error_code(code) else
+                            'Azure metrics not found')
                 elif ('value' not in response['content'] and
                       response['content']['code'] == 'BadRequest'):
+                    LOG.warning('Azure metrics bad request: %s',
+                                response['content'].get('message'))
                     raise MetricsNotFoundException(
-                        response['content']['message'])
+                        'Azure metrics request rejected (BadRequest)')
 
                 for metric in response['content']['value']:
                     metric_name = metric['name']['value']
@@ -1846,7 +1882,8 @@ class Azure(CloudBase):
                 group_name, instance_name)
         except HttpResponseError as exc:
             if getattr(exc.error, 'code', None) == 'ResourceNotFound':
-                raise ResourceNotFound(str(exc))
+                raise ResourceNotFound(provider_error(
+                    'Instance not found', exc)) from exc
             else:
                 raise
 
@@ -1856,7 +1893,8 @@ class Azure(CloudBase):
                 group_name, instance_name)
         except HttpResponseError as exc:
             if getattr(exc.error, 'code', None) == 'ResourceNotFound':
-                raise ResourceNotFound(str(exc))
+                raise ResourceNotFound(provider_error(
+                    'Instance not found', exc)) from exc
             else:
                 raise
 

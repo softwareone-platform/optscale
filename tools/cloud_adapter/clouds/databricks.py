@@ -3,6 +3,7 @@ from io import StringIO
 from databricks.sdk import WorkspaceClient, AccountClient
 from databricks.sdk.core import DatabricksError
 from tools.cloud_adapter.exceptions import (CloudConnectionError,
+                                            provider_error,
                                             InvalidParameterException,
                                             CloudSettingNotSupported)
 from tools.cloud_adapter.clouds.base import CloudBase
@@ -181,9 +182,12 @@ class Databricks(CloudBase):
                 filter=f'ApplicationId eq {self.client_id}')
         except DatabricksError as ex:
             self._raise_if_not_admin(ex)
-            raise CloudConnectionError(str(ex))
+            raise CloudConnectionError(provider_error(
+                'Unable to connect to Databricks', ex)) from ex
         except ValueError as ex:
-            raise InvalidParameterException(str(ex))
+            # SDK configuration errors: their text is logged, not returned
+            raise InvalidParameterException(provider_error(
+                'Invalid Databricks account configuration', ex)) from ex
         return {'account_id': self.account_id, 'warnings': []}
 
     def download_usage(self, month_start, month_end):

@@ -17,10 +17,17 @@ from urllib3.exceptions import InsecureRequestWarning
 from diworker.diworker.migrator import Migrator
 from optscale_client.config_client.client import Client as ConfigClient
 from optscale_client.rest_api_client.client_v2 import Client as RestClient
+from diworker.diworker.importers.focus import FocusImportError
+from diworker.diworker.importers.kubernetes import (
+    NodeCollectionException, PriceCollectionException)
+from tools.cloud_adapter.exceptions import public_error_text
 from tools.optscale_telemetry import OpenTelemetryConfig
 from tools.optscale_time.optscale_time import startday, utcfromtimestamp
 
 LOG = logging.getLogger(__name__)
+# importer errors whose message is written by us and can be shown to users
+IMPORT_ERRORS = (FocusImportError, NodeCollectionException,
+                 PriceCollectionException)
 
 HEARTBEAT_INTERVAL = 300
 DEFAULT_MAX_WORKERS = 4
@@ -202,9 +209,12 @@ class BaseWorker(ConsumerMixin):
             if hasattr(exc, 'details'):
                 LOG.error('Mongo exception details: %s', exc.details)
             now = int(time.time())
+            # returned by the API: never the text of a library error, it
+            # can carry a remote response (MPT-29715)
+            error = public_error_text(exc, IMPORT_ERRORS)
             rest_cl.report_import_update(report_import_id, {
-                'state': 'failed', 'state_reason': str(exc)})
-            importer.update_cloud_import_attempt(now, str(exc))
+                'state': 'failed', 'state_reason': error})
+            importer.update_cloud_import_attempt(now, error)
             self.send_report_failed_email(
                 cloud_account, cloud_account.get('last_import_attempt_at', 0),
                 now, is_throttled=_is_rate_limit_exc(exc))

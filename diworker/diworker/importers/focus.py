@@ -3,6 +3,7 @@ import hashlib
 import io
 import logging
 import math
+import re
 import time
 import zipfile
 from collections import defaultdict
@@ -14,11 +15,13 @@ import pyarrow.csv as pa_csv
 import pyarrow.parquet as pq
 from diworker.diworker.importers.base import CSVBaseReportImporter
 import tools.optscale_time as opttime
+from tools.cloud_adapter.exceptions import public_error_text
 from tools.cloud_adapter.clouds.focus import (
     CURRENCY_COLUMN, RowNormalizer, RowParseError, detect_format,
     effective_mapping)
 
 LOG = logging.getLogger(__name__)
+CURRENCY_CODE_RE = re.compile(r'[A-Za-z]{3}')
 
 PARQUET_BATCH_SIZE = 5000
 CSV_BLOCK_SIZE = 8 * 1024 * 1024
@@ -283,9 +286,10 @@ class FocusReportImporter(CSVBaseReportImporter):
         with archive.open(members[0]) as f:
             magic = f.read(4)
         if magic.startswith((PARQUET_MAGIC, GZIP_MAGIC) + ZIP_MAGICS):
+            LOG.warning('zip archive member %r is not a CSV file',
+                        members[0].filename)
             raise FocusImportError(
-                'zip archive must contain a CSV file, found %s' %
-                members[0].filename)
+                'zip archive must contain a CSV file')
         return members[0]
 
     @staticmethod
@@ -337,8 +341,11 @@ class FocusReportImporter(CSVBaseReportImporter):
                 try:
                     normalizer = RowNormalizer(mapping, columns)
                 except Exception as exc:
-                    raise FocusImportError(
-                        '%s: %s' % (report_key, exc)) from exc
+                    # only our own (mapping) errors keep their text
+                    raise FocusImportError('%s: %s' % (
+                        report_key, public_error_text(
+                            exc, message='unsupported report format'))
+                    ) from exc
                 has_currency = CURRENCY_COLUMN in columns
                 if not has_currency:
                     LOG.warning('%s: no %s column, currency is not checked',
@@ -350,6 +357,9 @@ class FocusReportImporter(CSVBaseReportImporter):
                 try:
                     normalized = normalizer.normalize(row)
                 except RowParseError as exc:
+                    # the value and the parser error are only logged
+                    LOG.warning('%s: row %s: %s: %s', report_key, rec_n,
+                                exc, exc.detail)
                     raise FocusImportError('%s: row %s: %s' % (
                         report_key, rec_n, exc)) from exc
                 if has_currency and normalizer.cost_in_billing_currency:
@@ -387,10 +397,15 @@ class FocusReportImporter(CSVBaseReportImporter):
         currency = row.get(CURRENCY_COLUMN)
         if currency is None or not str(currency).strip():
             return
-        if str(currency).strip().upper() != self.org_currency.upper():
+        currency = str(currency).strip()
+        if currency.upper() != self.org_currency.upper():
+            # the value read from the file is shown only if it looks like a
+            # currency code (MPT-29715)
+            shown = currency if CURRENCY_CODE_RE.fullmatch(currency) else (
+                'value')
             raise FocusImportError(
                 '%s: row %s: %s %s does not match organization currency %s'
-                % (report_key, rec_n, CURRENCY_COLUMN, currency,
+                % (report_key, rec_n, CURRENCY_COLUMN, shown,
                    self.org_currency))
 
     def _extend_window(self, row):

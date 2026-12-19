@@ -17,7 +17,8 @@ from kombu import Exchange, Queue
 import urllib3
 
 from tools.cloud_adapter.cloud import Cloud as CloudAdapter
-from tools.cloud_adapter.exceptions import InvalidResourceTypeException
+from tools.cloud_adapter.exceptions import (
+    InvalidResourceTypeException, public_error_text)
 from tools.cloud_adapter.model import (
     ResourceTypes, RES_MODEL_MAP, InstanceResource, RdsInstanceResource
 )
@@ -50,6 +51,10 @@ def get_current_rss_mb():
     except (OSError, ValueError, IndexError):
         return None
     return None
+
+
+class DiscoveryError(Exception):
+    """Discovery failure: its message is already safe to return"""
 
 
 class ResourcesSaver:
@@ -410,7 +415,7 @@ class DiscoveryWorker(ConsumerMixin):
                                 LOG.error("Exception: %s %s", str(res),
                                           traceback.print_tb(res.__traceback__))
                                 gen_list_chunk.remove(gen)
-                                errors.add(str(res))
+                                errors.add(public_error_text(res))
                             elif res:
                                 res.cloud_account_id = cloud_acc_id
                                 res.cloud_type = config['type']
@@ -438,7 +443,7 @@ class DiscoveryWorker(ConsumerMixin):
         if errors:
             LOG.error('%s discovery call failed for cloud %s with errors %s',
                       resource_type, cloud_acc_id, errors)
-            raise Exception(next(iter(errors)))
+            raise DiscoveryError(next(iter(errors)))
         self._update_discovery_info(
             cloud_acc_id, resource_type,
             last_discovery_at=int(start_time.timestamp()))
@@ -457,7 +462,9 @@ class DiscoveryWorker(ConsumerMixin):
             self._update_discovery_info(
                 cloud_acc_id, resource_type,
                 last_error_at=utcnow_timestamp(),
-                last_error=str(ex)[:1024])
+                # returned by the API: never the text of a library error,
+                # it can carry a remote response (MPT-29715)
+                last_error=public_error_text(ex, (DiscoveryError,))[:1024])
             raise
 
     def _update_discovery_info(self, cloud_acc_id, resource_type, **kwargs):

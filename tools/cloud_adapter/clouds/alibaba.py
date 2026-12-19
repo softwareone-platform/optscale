@@ -78,6 +78,7 @@ from aliyunsdksts.request.v20150401 import (
 from retrying import retry
 
 from tools.cloud_adapter.exceptions import (
+    provider_error,
     CloudSettingNotSupported,
     InvalidParameterException,
     RegionNotFoundException,
@@ -800,9 +801,8 @@ class Alibaba(CloudBase):
             account_id = identity['AccountId']
             self._check_user_policy(user_name)
         except (ClientException, ServerException) as exc:
-            message = getattr(exc, 'message', str(exc))
-            raise InvalidParameterException(
-                'Error from Alibaba Cloud: {}'.format(message))
+            raise InvalidParameterException(provider_error(
+                'Error from Alibaba Cloud', exc)) from exc
         return {'account_id': account_id,
                 'warnings': []}
 
@@ -1421,9 +1421,12 @@ class Alibaba(CloudBase):
                 request, region_id=self._find_region(region_id))
         except ServerException as exc:
             if 'InvalidInstanceId' in exc.error_code:
-                raise ResourceNotFound(str(exc))
+                raise ResourceNotFound(provider_error(
+                    'Instance not found', exc)) from exc
             elif 'IncorrectInstanceStatus' in exc.error_code:
-                raise InvalidResourceStateException(str(exc))
+                raise InvalidResourceStateException(provider_error(
+                    'Instance cannot be started in its current state',
+                    exc)) from exc
             else:
                 raise
 
@@ -1435,8 +1438,11 @@ class Alibaba(CloudBase):
                 request, region_id=self._find_region(region_id))
         except ServerException as exc:
             if 'InvalidInstanceId' in exc.error_code:
-                raise ResourceNotFound(str(exc))
+                raise ResourceNotFound(provider_error(
+                    'Instance not found', exc)) from exc
             elif 'IncorrectInstanceStatus' in exc.error_code:
-                raise InvalidResourceStateException(str(exc))
+                raise InvalidResourceStateException(provider_error(
+                    'Instance cannot be stopped in its current state',
+                    exc)) from exc
             else:
                 raise
