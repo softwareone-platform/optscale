@@ -208,3 +208,6 @@ class Err(enum.Enum):
     OA0074 = [
         "Validation error: %s",
     ]
+    OA0093 = [
+        "Too many verification codes requested. Please try again later"
+    ]

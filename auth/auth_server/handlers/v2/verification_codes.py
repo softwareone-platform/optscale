@@ -57,6 +57,7 @@ class VerificationCodeAsyncHandler(BaseAsyncCollectionHandler,
                     - OA0006: Bad secret
                     - OA0012: Forbidden
                     - OA0072: Can be generated once in a minute
+                    - OA0093: Too many verification codes requested
         """
         self.check_cluster_secret()
         data = self._request_body()

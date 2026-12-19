@@ -1982,7 +1982,7 @@
   "reset": "Réinitialiser",
   "resetFilters": "Réinitialiser les filtres",
   "resetPassword": "Réinitialiser le mot de passe",
-  "resetPasswordConfirmationMessage": "Si nous avons un compte associé à l'adresse e-mail que vous avez fournie, nous vous avons envoyé un lien pour réinitialiser votre mot de passe. Le lien sera valide pendant <strong>1 heure</strong> et expirera après la première utilisation.",
+  "resetPasswordConfirmationMessage": "Si nous avons un compte associé à l'adresse e-mail que vous avez fournie, nous vous avons envoyé un lien pour réinitialiser votre mot de passe. Le lien sera valide pendant <strong>15 minutes</strong> et expirera après la première utilisation.",
   "resetPasswordInstructions": "Saisissez l'adresse e-mail que vous avez utilisée lors de la création de votre compte OptScale. Nous vous enverrons par e-mail les instructions pour réinitialiser votre mot de passe.",
   "resolveBy": "Résolu par",
   "resource": "Ressource",

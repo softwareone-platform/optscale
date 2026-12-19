@@ -44,7 +44,8 @@ class TokenController(BaseController):
         except (etcd.EtcdKeyNotFound, ValueError):
             return DEFAULT_TOKEN_EXPIRATION
 
-    def _check_user(self, email, password=None, verification_code=None):
+    def _check_user(self, email, password=None, verification_code=None,
+                    ip=None):
         user = self.session.query(User).filter(
             and_(
                 User.email == email,
@@ -62,6 +63,9 @@ class TokenController(BaseController):
         else:
             vc_used = self.use_verification_code(email, verification_code)
             if not vc_used:
+                # same error for a wrong, expired or exhausted code
+                LOG.warning('Invalid verification code for %s from %s',
+                            email, ip)
                 raise ForbiddenException(Err.OA0071, [])
             elif not user.verified:
                 user.verified = True
@@ -75,7 +79,8 @@ class TokenController(BaseController):
         verification_code = input_.get('verification_code')
         if not email or not (password or verification_code):
             raise WrongArgumentsException(Err.OA0039, [])
-        user = self._check_user(email, password, verification_code)
+        user = self._check_user(email, password, verification_code,
+                                ip=input_.get('ip'))
         return user
 
     def create(self, **kwargs):

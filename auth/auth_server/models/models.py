@@ -413,6 +413,10 @@ class VerificationCode(Base, BaseMixin):
     valid_until = Column(TIMESTAMP, nullable=False)
     code = Column(String(32), nullable=False,
                   info=ColumnPermissions.create_only)
+    # failed checks of the code: it is invalidated when the limit is
+    # reached, so it cannot be brute forced (MPT-29712)
+    attempts = Column(Integer, nullable=False, default=0,
+                      server_default='0')
 
 
 class UserOption(Base, BaseMixin):

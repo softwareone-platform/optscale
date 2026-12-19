@@ -136,8 +136,13 @@ class BaseHandler(tornado.web.RequestHandler):
         raise NotImplementedError
 
     def get_ip_addr(self):
-        return self.request.headers.get(
-            'X-Forwarded-For', self.request.remote_ip).split(',')[0]
+        """Client address for audit logs and tokens. The client can send any
+        X-Forwarded-For value: the proxies in front of auth append to it, so
+        only the last entry (added by the nearest proxy) is trusted
+        (MPT-29712)"""
+        forwarded = self.request.headers.get('X-Forwarded-For', '')
+        last_hop = forwarded.split(',')[-1].strip()
+        return last_hop or self.request.remote_ip
 
 
 class BaseAuthHandler(BaseHandler):
